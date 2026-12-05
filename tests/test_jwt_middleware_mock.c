@@ -153,6 +153,8 @@ TEST test_jwt_middleware_error_branches(void) {
 
 #if defined(_MSC_VER)
   sprintf_s(bearer_val, sizeof(bearer_val), "Bearer %s", valid_token);
+#elif defined(__APPLE__)
+  snprintf(bearer_val, sizeof(bearer_val), "Bearer %s", valid_token);
 #else
   sprintf(bearer_val, "Bearer %s", valid_token);
 #endif

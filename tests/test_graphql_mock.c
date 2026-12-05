@@ -36,9 +36,9 @@ static void *fail_malloc_graphql(size_t size) {
 
 TEST test_graphql_error_branches(void) {
   struct c_rest_graphql_node *doc = NULL;
-  c_rest_error_t rc;
 
 #ifdef C_REST_TESTING_MALLOC_HOOK
+  c_rest_error_t rc;
   /* parse_field error branches */
   g_mock_graphql_free_countdown = 0;
   /* fail in parse_arguments */
@@ -202,7 +202,6 @@ TEST test_graphql_error_branches(void) {
   }
 #else
   (void)doc;
-  (void)rc;
 #endif
 
   PASS();

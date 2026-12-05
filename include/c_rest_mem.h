@@ -15,7 +15,7 @@
 
 #ifdef __cplusplus
 extern "C" {
-#endif
+#endif /* __cplusplus */
 
 /** @brief Internal wrapper for malloc to allow mocking. */
 #ifndef CRF_INTERNAL_MALLOC

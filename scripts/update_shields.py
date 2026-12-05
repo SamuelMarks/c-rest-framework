@@ -111,14 +111,23 @@ def update_readme(test_cov, doc_cov):
 
 if __name__ == "__main__":
     import shutil
+
     # run doxygen
     os.system("doxygen Doxyfile > /dev/null 2>&1")
 
     # generate test coverage summary (this assumes the project is already built with coverage and tests run)
-    build_dir = "build" if os.path.exists("build") else ("build_gcc" if os.path.exists("build_gcc") else None)
+    build_dir = (
+        "build"
+        if os.path.exists("build")
+        else ("build_gcc" if os.path.exists("build_gcc") else None)
+    )
     if build_dir:
         gcov_bin = next(
-            (shutil.which(c) for c in ("gcov-16", "gcov-15", "gcov-14", "gcov") if shutil.which(c)),
+            (
+                shutil.which(c)
+                for c in ("gcov-16", "gcov-15", "gcov-14", "gcov")
+                if shutil.which(c)
+            ),
             "gcov",
         )
         search_paths = (

@@ -14,7 +14,7 @@
 
 #ifdef __cplusplus
 extern "C" {
-#endif
+#endif /* __cplusplus */
 
 /** @brief Supported column types for the CRUD ORM models */
 typedef enum {

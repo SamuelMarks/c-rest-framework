@@ -10,7 +10,7 @@
 
 #ifdef __cplusplus
 extern "C" {
-#endif
+#endif /* __cplusplus */
 
 /** @brief Shared multiplatform accept counter for modality tests. */
 extern int g_accept_calls;

@@ -70,6 +70,11 @@ c_rest_error_t c_rest_http_date_format(time_t t, char *out_str,
             wdays[tm_info->tm_wday], tm_info->tm_mday, months[tm_info->tm_mon],
             tm_info->tm_year + 1900, tm_info->tm_hour, tm_info->tm_min,
             tm_info->tm_sec);
+#elif defined(__APPLE__)
+  snprintf(out_str, out_len, "%s, %02d %s %04d %02d:%02d:%02d GMT",
+           wdays[tm_info->tm_wday], tm_info->tm_mday, months[tm_info->tm_mon],
+           tm_info->tm_year + 1900, tm_info->tm_hour, tm_info->tm_min,
+           tm_info->tm_sec);
 #else
   sprintf(out_str, "%s, %02d %s %04d %02d:%02d:%02d GMT",
           wdays[tm_info->tm_wday], tm_info->tm_mday, months[tm_info->tm_mon],

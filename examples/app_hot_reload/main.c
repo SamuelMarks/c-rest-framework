@@ -26,7 +26,7 @@ static c_rest_error_t handle_home(struct c_rest_request *req,
   (void)req;
   res->body = (char *)html;
   res->body_len = strlen(html);
-  return 0;
+  return C_REST_OK;
 }
 
 static c_rest_error_t on_file_changed(void *user_data) {

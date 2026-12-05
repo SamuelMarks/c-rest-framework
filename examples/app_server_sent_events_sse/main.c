@@ -65,6 +65,9 @@ static c_rest_error_t my_sse_handler(struct c_rest_request *req,
 #if defined(_MSC_VER)
     sprintf_s(data_buf, sizeof(data_buf),
               "Hello from SSE! This is message %d of 5.", i + 1);
+#elif defined(__APPLE__)
+    snprintf(data_buf, sizeof(data_buf),
+             "Hello from SSE! This is message %d of 5.", i + 1);
 #else
     sprintf(data_buf, "Hello from SSE! This is message %d of 5.", i + 1);
 #endif

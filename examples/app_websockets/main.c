@@ -26,7 +26,7 @@ static c_rest_error_t my_ws_on_message(struct c_rest_request *req,
   }
 
   /* Echo server logic would go here if modality was fully implemented */
-  return 0;
+  return C_REST_OK;
 }
 
 static c_rest_error_t my_ws_on_close(struct c_rest_request *req,

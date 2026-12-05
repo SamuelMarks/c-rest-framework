@@ -158,7 +158,12 @@ c_rest_error_t c_rest_thread_join(c_rest_thread_t thread) {
 
 c_rest_error_t c_rest_mutex_create(c_rest_mutex_t *out_mutex) {
   if (out_mutex) {
+#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
+    static int s_dos_dummy_mutex = 0;
+    *out_mutex = (c_rest_mutex_t)&s_dos_dummy_mutex;
+#else
     *out_mutex = (c_rest_mutex_t)1; /* Dummy handle */
+#endif
   }
   return C_REST_OK;
 }

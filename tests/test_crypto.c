@@ -345,6 +345,8 @@ TEST test_crypto_errors(void) {
     encoded_sig[encoded_sig_len] = '\0';
 #if defined(_MSC_VER)
     sprintf_s(token_buf, sizeof(token_buf), "%s.%s", to_sign, encoded_sig);
+#elif defined(__APPLE__)
+    snprintf(token_buf, sizeof(token_buf), "%s.%s", to_sign, encoded_sig);
 #else
     sprintf(token_buf, "%s.%s", to_sign, encoded_sig);
 #endif

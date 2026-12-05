@@ -9,7 +9,7 @@
 
 #ifdef __cplusplus
 extern "C" {
-#endif
+#endif /* __cplusplus */
 
 #ifdef C_REST_FRAMEWORK_ENABLE_GRAPHQL
 

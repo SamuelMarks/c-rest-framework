@@ -1079,6 +1079,11 @@ static NO_DISCARD c_rest_error_t swagger_ui_handler(struct c_rest_request *req,
   sprintf_s(html_buf + strlen(swagger_html_template_1),
             html_len - strlen(swagger_html_template_1), swagger_html_template_2,
             openapi_url);
+#elif defined(__APPLE__)
+  strcpy(html_buf, swagger_html_template_1);
+  snprintf(html_buf + strlen(swagger_html_template_1),
+           html_len - strlen(swagger_html_template_1), swagger_html_template_2,
+           openapi_url);
 #else
   strcpy(html_buf, swagger_html_template_1);
   sprintf(html_buf + strlen(swagger_html_template_1), swagger_html_template_2,

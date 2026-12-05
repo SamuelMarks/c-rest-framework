@@ -16,21 +16,23 @@
 
 #ifdef C_REST_ENABLE_JWT_JSON_WEB_TOKENS_AUTHENTICATION_MIDDLEWARE
 
+static int s_jwt_user123_sentinel = 1;
+
 static c_rest_error_t my_verify_payload(const char *payload,
                                         void **out_auth_context) {
   /* Simple mock payload verifier. In real app, parse the JSON payload here */
   if (strstr(payload, "\"sub\":\"user123\"") != NULL) {
-    *out_auth_context = (void *)1; /* User ID or struct */
-    return 0;
+    *out_auth_context = (void *)&s_jwt_user123_sentinel; /* User ID or struct */
+    return C_REST_OK;
   }
-  return 1;
+  return C_REST_ERROR_GENERIC;
 }
 
 static c_rest_error_t protected_route_handler(struct c_rest_request *req,
                                               struct c_rest_response *res,
                                               void *user_data) {
   (void)user_data;
-  if (req->auth_context == (void *)1) {
+  if (req->auth_context == (void *)&s_jwt_user123_sentinel) {
     return c_rest_response_html(
         res, "Hello, User 123! Welcome to the protected route.");
   } else {
@@ -63,6 +65,8 @@ static c_rest_error_t generate_token_handler(struct c_rest_request *req,
 
 #if defined(_MSC_VER)
   sprintf_s(response_buf, sizeof(response_buf), "Your token is: %s", token);
+#elif defined(__APPLE__)
+  snprintf(response_buf, sizeof(response_buf), "Your token is: %s", token);
 #else
   sprintf(response_buf, "Your token is: %s", token);
 #endif

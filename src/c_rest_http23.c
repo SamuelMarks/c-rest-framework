@@ -410,6 +410,8 @@ c_rest_error_t c_rest_http23_format_response(c_rest_http23_ctx_t *ctx,
 
 #if defined(_MSC_VER)
   sprintf_s(status_hdr, sizeof(status_hdr), ":status: %d\r\n", status_code);
+#elif defined(__APPLE__)
+  snprintf(status_hdr, sizeof(status_hdr), ":status: %d\r\n", status_code);
 #else
   sprintf(status_hdr, ":status: %d\r\n", status_code);
 #endif

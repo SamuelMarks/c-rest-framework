@@ -176,6 +176,8 @@ c_rest_error_t c_rest_sse_serialize(const struct c_rest_sse_event *ev,
   if (ev->retry >= 0) {
 #if defined(_MSC_VER)
     sprintf_s(retry_buf, sizeof(retry_buf), "retry: %d\n", ev->retry);
+#elif defined(__APPLE__)
+    snprintf(retry_buf, sizeof(retry_buf), "retry: %d\n", ev->retry);
 #else
     sprintf(retry_buf, "retry: %d\n", ev->retry);
 #endif

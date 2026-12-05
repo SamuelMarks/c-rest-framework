@@ -126,6 +126,8 @@ TEST test_jwt_middleware_cases(void) {
 
 #if defined(_MSC_VER)
     sprintf_s(header_val, sizeof(header_val), "Bearer %s", jwt_token);
+#elif defined(__APPLE__)
+    snprintf(header_val, sizeof(header_val), "Bearer %s", jwt_token);
 #else
     sprintf(header_val, "Bearer %s", jwt_token);
 #endif
@@ -168,6 +170,8 @@ TEST test_jwt_middleware_cases(void) {
 
 #if defined(_MSC_VER)
     sprintf_s(header_val, sizeof(header_val), "Bearer %s", jwt_token);
+#elif defined(__APPLE__)
+    snprintf(header_val, sizeof(header_val), "Bearer %s", jwt_token);
 #else
     sprintf(header_val, "Bearer %s", jwt_token);
 #endif
@@ -210,6 +214,8 @@ TEST test_jwt_middleware_cases(void) {
 
 #if defined(_MSC_VER)
     sprintf_s(header_val, sizeof(header_val), "Bearer %s", jwt_token);
+#elif defined(__APPLE__)
+    snprintf(header_val, sizeof(header_val), "Bearer %s", jwt_token);
 #else
     sprintf(header_val, "Bearer %s", jwt_token);
 #endif
@@ -253,6 +259,8 @@ TEST test_jwt_middleware_cases(void) {
 
 #if defined(_MSC_VER)
     sprintf_s(header_val, sizeof(header_val), "Bearer %s", jwt_token);
+#elif defined(__APPLE__)
+    snprintf(header_val, sizeof(header_val), "Bearer %s", jwt_token);
 #else
     sprintf(header_val, "Bearer %s", jwt_token);
 #endif
@@ -299,6 +307,9 @@ TEST test_jwt_middleware_cases(void) {
 #if defined(_MSC_VER)
     sprintf_s(header_val_no_verify, sizeof(header_val_no_verify), "Bearer %s",
               jwt_token_no_verify);
+#elif defined(__APPLE__)
+    snprintf(header_val_no_verify, sizeof(header_val_no_verify), "Bearer %s",
+             jwt_token_no_verify);
 #else
     sprintf(header_val_no_verify, "Bearer %s", jwt_token_no_verify);
 #endif
@@ -332,6 +343,8 @@ TEST test_jwt_middleware_cases(void) {
                                                sizeof(secret) - 1, &mock_tok));
 #if defined(_MSC_VER)
     sprintf_s(mock_hdr_val, sizeof(mock_hdr_val), "Bearer %s", mock_tok);
+#elif defined(__APPLE__)
+    snprintf(mock_hdr_val, sizeof(mock_hdr_val), "Bearer %s", mock_tok);
 #else
     sprintf(mock_hdr_val, "Bearer %s", mock_tok);
 #endif

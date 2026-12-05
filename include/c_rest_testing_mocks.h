@@ -16,7 +16,7 @@
 
 #ifdef __cplusplus
 extern "C" {
-#endif
+#endif /* __cplusplus */
 
 #if defined(_WIN32) && !defined(C_REST_FRAMEWORK_STATIC) &&                    \
     !defined(C_REST_FRAMEWORK_STATIC_DEFINE)

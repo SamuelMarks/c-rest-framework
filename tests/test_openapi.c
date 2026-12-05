@@ -207,6 +207,8 @@ TEST test_openapi_oom_and_edge_cases(void) {
       char buf[32];
 #if defined(_MSC_VER)
       sprintf_s(buf, sizeof(buf), "Comp%d", i);
+#elif defined(__APPLE__)
+      snprintf(buf, sizeof(buf), "Comp%d", i);
 #else
       sprintf(buf, "Comp%d", i);
 #endif
@@ -894,6 +896,8 @@ TEST test_openapi_full_spec_and_security(void) {
     char buf[32];
 #if defined(_MSC_VER)
     sprintf_s(buf, sizeof(buf), "CompTest%d", idx);
+#elif defined(__APPLE__)
+    snprintf(buf, sizeof(buf), "CompTest%d", idx);
 #else
     sprintf(buf, "CompTest%d", idx);
 #endif
@@ -901,6 +905,8 @@ TEST test_openapi_full_spec_and_security(void) {
               c_rest_openapi_spec_add_component_schema(spec, buf, "{}"));
 #if defined(_MSC_VER)
     sprintf_s(buf, sizeof(buf), "/api/more%d", idx);
+#elif defined(__APPLE__)
+    snprintf(buf, sizeof(buf), "/api/more%d", idx);
 #else
     sprintf(buf, "/api/more%d", idx);
 #endif

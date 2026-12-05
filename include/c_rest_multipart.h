@@ -13,7 +13,7 @@
 
 #ifdef __cplusplus
 extern "C" {
-#endif
+#endif /* __cplusplus */
 
 #ifdef C_REST_ENABLE_FULL_MULTIPART_FORM_STREAMING
 

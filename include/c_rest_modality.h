@@ -20,7 +20,7 @@
 
 #ifdef __cplusplus
 extern "C" {
-#endif
+#endif /* __cplusplus */
 
 /**
  * @brief The execution modalities supported by the framework.
@@ -60,7 +60,6 @@ typedef c_rest_error_t (*c_rest_log_fn)(const char *message);
 /**
  * @brief Represents the custom memory allocator callbacks.
  */
-/** @brief C Rest Allocator */
 struct c_rest_allocator {
   /** @brief Malloc callback */
   c_rest_malloc_fn malloc_cb; /**< Pointer to malloc-like function */
@@ -71,7 +70,6 @@ struct c_rest_allocator {
 /**
  * @brief Represents the logging infrastructure.
  */
-/** @brief C Rest Logger */
 struct c_rest_logger {
   /** @brief Log callback */
   c_rest_log_fn log_cb; /**< Pointer to the logging function */
@@ -82,14 +80,12 @@ struct c_rest_context;
 /**
  * @brief Virtual method table for internal modality engine dispatch.
  */
-/** @brief C Rest Modality Vtable */
 struct c_rest_modality_vtable {
   /**
    * @brief Initializes the underlying modality state.
    * @param ctx Pointer to the context struct.
    * @return 0 on success, non-zero error code on failure.
    */
-  /** @brief Initialization function */
   c_rest_error_t (*init)(struct c_rest_context *ctx);
 
   /**
@@ -97,7 +93,6 @@ struct c_rest_modality_vtable {
    * @param ctx Pointer to the context struct.
    * @return 0 on success, non-zero error code on failure.
    */
-  /** @brief Destruction function */
   c_rest_error_t (*destroy)(struct c_rest_context *ctx);
 
   /**
@@ -118,7 +113,6 @@ struct c_rest_modality_vtable {
 /**
  * @brief Global state and context for the framework instance.
  */
-/** @brief C Rest Context */
 struct c_rest_context {
   /** @brief Modality */
   enum c_rest_modality_type modality; /**< The selected modality */
@@ -126,9 +120,8 @@ struct c_rest_context {
   struct c_rest_allocator allocator; /**< The memory allocator */
   /** @brief Logger */
   struct c_rest_logger logger; /**< The logging backend */
-  /** @brief Const struct c rest modality vtable */
+  /** @brief Virtual table for modality dispatch */
   const struct c_rest_modality_vtable
-      /** @brief Virtual table for parser */
       *vtable; /**< Pointer to implementation hooks */
   /** @brief Internal state pointer */
   void *internal_state;         /**< Opaque internal state pointer */

@@ -30,7 +30,7 @@ static c_rest_error_t provide_template_data(struct c_rest_request *req,
   *out_values = values;
   *out_count = 3;
 
-  return 0;
+  return C_REST_OK;
 }
 
 static void sig_handler(int sig) {

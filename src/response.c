@@ -178,6 +178,9 @@ c_rest_error_t c_rest_response_send(struct c_rest_response *res) {
 #if defined(_MSC_VER)
     sprintf_s(cl_buf, sizeof(cl_buf), C_REST_FMT_SIZE_T,
               CAST_SIZE_T(res->body_len));
+#elif defined(__APPLE__)
+    snprintf(cl_buf, sizeof(cl_buf), C_REST_FMT_SIZE_T,
+             CAST_SIZE_T(res->body_len));
 #else
     sprintf(cl_buf, C_REST_FMT_SIZE_T, CAST_SIZE_T(res->body_len));
 #endif
@@ -190,6 +193,10 @@ c_rest_error_t c_rest_response_send(struct c_rest_response *res) {
   offset +=
       (size_t)sprintf_s(header_buf + offset, sizeof(header_buf) - offset,
                         "HTTP/1.1 %d %s\r\n", res->status_code, status_text);
+#elif defined(__APPLE__)
+  offset +=
+      (size_t)snprintf(header_buf + offset, sizeof(header_buf) - offset,
+                       "HTTP/1.1 %d %s\r\n", res->status_code, status_text);
 #else
   offset += (size_t)sprintf(header_buf + offset, "HTTP/1.1 %d %s\r\n",
                             res->status_code, status_text);
@@ -204,6 +211,9 @@ c_rest_error_t c_rest_response_send(struct c_rest_response *res) {
     offset +=
         (size_t)sprintf_s(header_buf + offset, sizeof(header_buf) - offset,
                           "%s: %s\r\n", h->key, h->value);
+#elif defined(__APPLE__)
+    offset += (size_t)snprintf(header_buf + offset, sizeof(header_buf) - offset,
+                               "%s: %s\r\n", h->key, h->value);
 #else
     offset +=
         (size_t)sprintf(header_buf + offset, "%s: %s\r\n", h->key, h->value);
@@ -213,6 +223,9 @@ c_rest_error_t c_rest_response_send(struct c_rest_response *res) {
 #if defined(_MSC_VER)
   offset += (size_t)sprintf_s(header_buf + offset, sizeof(header_buf) - offset,
                               "\r\n");
+#elif defined(__APPLE__)
+  offset += (size_t)snprintf(header_buf + offset, sizeof(header_buf) - offset,
+                             "\r\n");
 #else
   offset += (size_t)sprintf(header_buf + offset, "\r\n");
 #endif
@@ -445,6 +458,9 @@ c_rest_error_t c_rest_response_write_chunk(struct c_rest_response *res,
 #if defined(_MSC_VER)
     hex_len =
         sprintf_s(hex_buf, sizeof(hex_buf), "%X\r\n", (unsigned int)chunk_len);
+#elif defined(__APPLE__)
+    hex_len = (size_t)snprintf(hex_buf, sizeof(hex_buf), "%X\r\n",
+                               (unsigned int)chunk_len);
 #else
     hex_len = (size_t)sprintf(hex_buf, "%X\r\n", (unsigned int)chunk_len);
 #endif
@@ -583,23 +599,17 @@ c_rest_error_t c_rest_response_set_cookie(struct c_rest_response *res,
   } else {
     sprintf_s(cookie_str, len, "%s=%s", key, value);
   }
+#elif defined(__APPLE__)
+  if (attributes) {
+    snprintf(cookie_str, len, "%s=%s; %s", key, value, attributes);
+  } else {
+    snprintf(cookie_str, len, "%s=%s", key, value);
+  }
 #else
   if (attributes) {
-
-#ifdef _MSC_VER
-    /* CDD_SAFE_CRT */ sprintf_s(cookie_str, len, "%s=%s; %s", key, value,
-                                 attributes);
-#else
-    /* CDD_SAFE_CRT */ sprintf(cookie_str, "%s=%s; %s", key, value, attributes);
-#endif
-
+    sprintf(cookie_str, "%s=%s; %s", key, value, attributes);
   } else {
-
-#ifdef _MSC_VER
-    /* CDD_SAFE_CRT */ sprintf_s(cookie_str, len, "%s=%s", key, value);
-#else
-    /* CDD_SAFE_CRT */ sprintf(cookie_str, "%s=%s", key, value);
-#endif
+    sprintf(cookie_str, "%s=%s", key, value);
   }
 #endif
 
@@ -739,6 +749,9 @@ c_rest_error_t c_rest_response_serialize(struct c_rest_response *res,
 #if defined(_MSC_VER)
       sprintf_s(cl_buf, sizeof(cl_buf), C_REST_FMT_SIZE_T,
                 CAST_SIZE_T(res->body_len));
+#elif defined(__APPLE__)
+      snprintf(cl_buf, sizeof(cl_buf), C_REST_FMT_SIZE_T,
+               CAST_SIZE_T(res->body_len));
 #else
       sprintf(cl_buf, C_REST_FMT_SIZE_T, CAST_SIZE_T(res->body_len));
 #endif
@@ -765,6 +778,10 @@ c_rest_error_t c_rest_response_serialize(struct c_rest_response *res,
   offset +=
       (size_t)sprintf_s(buf + offset, est_len - offset, "HTTP/1.1 %d %s\r\n",
                         res->status_code ? res->status_code : 200, status_text);
+#elif defined(__APPLE__)
+  offset +=
+      (size_t)snprintf(buf + offset, est_len - offset, "HTTP/1.1 %d %s\r\n",
+                       res->status_code ? res->status_code : 200, status_text);
 #else
   offset +=
       (size_t)sprintf(buf + offset, "HTTP/1.1 %d %s\r\n",
@@ -775,6 +792,9 @@ c_rest_error_t c_rest_response_serialize(struct c_rest_response *res,
 #if defined(_MSC_VER)
     offset += (size_t)sprintf_s(buf + offset, est_len - offset, "%s: %s\r\n",
                                 h->key, h->value);
+#elif defined(__APPLE__)
+    offset += (size_t)snprintf(buf + offset, est_len - offset, "%s: %s\r\n",
+                               h->key, h->value);
 #else
     offset += (size_t)sprintf(buf + offset, "%s: %s\r\n", h->key, h->value);
 #endif
@@ -782,6 +802,8 @@ c_rest_error_t c_rest_response_serialize(struct c_rest_response *res,
 
 #if defined(_MSC_VER)
   offset += (size_t)sprintf_s(buf + offset, est_len - offset, "\r\n");
+#elif defined(__APPLE__)
+  offset += (size_t)snprintf(buf + offset, est_len - offset, "\r\n");
 #else
   offset += (size_t)sprintf(buf + offset, "\r\n");
 #endif

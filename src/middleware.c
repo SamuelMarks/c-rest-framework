@@ -89,6 +89,8 @@ c_rest_error_t c_rest_logger_middleware(struct c_rest_request *req,
       return rc;
 #if defined(_MSC_VER)
     sprintf_s(dyn_msg, total, "[HTTP] %s %s", method, path);
+#elif defined(__APPLE__)
+    snprintf(dyn_msg, total, "[HTTP] %s %s", method, path);
 #else
     sprintf(dyn_msg, "[HTTP] %s %s", method, path);
 #endif
@@ -103,6 +105,8 @@ c_rest_error_t c_rest_logger_middleware(struct c_rest_request *req,
 
 #if defined(_MSC_VER)
   sprintf_s(msg, sizeof(msg), "[HTTP] %s %s", method, path);
+#elif defined(__APPLE__)
+  snprintf(msg, sizeof(msg), "[HTTP] %s %s", method, path);
 #else
   sprintf(msg, "[HTTP] %s %s", method, path);
 #endif
@@ -354,6 +358,9 @@ c_rest_error_t c_rest_static_middleware(struct c_rest_request *req,
 #if defined(_MSC_VER)
     sprintf_s(cl_buf, sizeof(cl_buf), C_REST_FMT_SIZE_T,
               CAST_SIZE_T((size_t)fsize));
+#elif defined(__APPLE__)
+    snprintf(cl_buf, sizeof(cl_buf), C_REST_FMT_SIZE_T,
+             CAST_SIZE_T((size_t)fsize));
 #else
     sprintf(cl_buf, C_REST_FMT_SIZE_T, CAST_SIZE_T((size_t)fsize));
 #endif
@@ -399,6 +406,8 @@ c_rest_error_t c_rest_https_redirect_middleware(struct c_rest_request *req,
       char url[1024];
       const char *host = NULL;
       const char *path = req->path ? req->path : "/";
+      size_t host_len;
+      size_t path_len;
       rc = c_rest_request_get_header(req, "Host", &host);
       if (rc != C_REST_OK) {
         host = "localhost";
@@ -408,12 +417,19 @@ c_rest_error_t c_rest_https_redirect_middleware(struct c_rest_request *req,
         host = "localhost";
       }
     build_redirect_url:
-      if (8 + strlen(host) + strlen(path) + 1 > sizeof(url))
+      host_len = strlen(host);
+      path_len = strlen(path);
+      if (8U + host_len + path_len + 1U > sizeof(url))
         return C_REST_ERROR_GENERIC;
 #if defined(_MSC_VER)
-      sprintf_s(url, sizeof(url), "https://%s%s", host, path);
+      memcpy_s(url, sizeof(url), "https://", 8U);
+      memcpy_s(url + 8U, sizeof(url) - 8U, host, host_len);
+      memcpy_s(url + 8U + host_len, sizeof(url) - 8U - host_len, path,
+               path_len + 1U);
 #else
-      sprintf(url, "https://%s%s", host, path);
+      memcpy(url, "https://", 8U);
+      memcpy(url + 8U, host, host_len);
+      memcpy(url + 8U + host_len, path, path_len + 1U);
 #endif
       rc = c_rest_response_redirect(res, url, 301);
       if (rc != C_REST_OK)

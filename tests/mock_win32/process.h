@@ -10,7 +10,7 @@
 
 #ifdef __cplusplus
 extern "C" {
-#endif
+#endif /* __cplusplus */
 
 #if (defined(_MSC_VER) && _MSC_VER < 1600) || defined(__WATCOMC__)
 #if defined(_WIN64)

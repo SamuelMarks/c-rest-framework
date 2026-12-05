@@ -14,7 +14,7 @@
 
 #ifdef __cplusplus
 extern "C" {
-#endif
+#endif /* __cplusplus */
 
 /** @brief Thread-safe queue node */
 typedef struct c_rest_ts_queue_node {

@@ -527,11 +527,11 @@ after_token_password:;
   }
 
 #if defined(_MSC_VER)
-  sprintf_s(token_str, 64, "access_token_demo_123");
-  sprintf_s(refresh_str, 64, "refresh_token_demo_123");
+  strcpy_s(token_str, 64, "access_token_demo_123");
+  strcpy_s(refresh_str, 64, "refresh_token_demo_123");
 #else
-  sprintf(token_str, "access_token_demo_123");
-  sprintf(refresh_str, "refresh_token_demo_123");
+  strcpy(token_str, "access_token_demo_123");
+  strcpy(refresh_str, "refresh_token_demo_123");
 #endif
 
   memset(&token, 0, sizeof(token));
@@ -682,11 +682,11 @@ after_login_pass:;
   }
 
 #if defined(_MSC_VER)
-  sprintf_s(token_str, 64, "access_token_demo_123");
-  sprintf_s(refresh_str, 64, "refresh_token_demo_123");
+  strcpy_s(token_str, 64, "access_token_demo_123");
+  strcpy_s(refresh_str, 64, "refresh_token_demo_123");
 #else
-  sprintf(token_str, "access_token_demo_123");
-  sprintf(refresh_str, "refresh_token_demo_123");
+  strcpy(token_str, "access_token_demo_123");
+  strcpy(refresh_str, "refresh_token_demo_123");
 #endif
 
   memset(&token, 0, sizeof(token));

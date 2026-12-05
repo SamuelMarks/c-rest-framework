@@ -210,6 +210,10 @@ c_rest_error_t c_rest_sprintf_s(char *buffer, size_t sizeOfBuffer,
   ret = vsprintf_s(buffer, sizeOfBuffer, format, args);
   va_end(args);
   return (ret >= 0) ? C_REST_OK : C_REST_ERROR_INVALID_ARG;
+#elif defined(__APPLE__)
+  vsnprintf(buffer, sizeOfBuffer, format, args);
+  va_end(args);
+  return C_REST_OK;
 #else
   vsprintf(buffer, format, args);
   va_end(args);

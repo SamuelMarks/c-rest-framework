@@ -82,6 +82,8 @@ TEST test_hashmap_operations_and_oom(void) {
     char buf[32];
 #if defined(_MSC_VER)
     sprintf_s(buf, sizeof(buf), "collide%d", i);
+#elif defined(__APPLE__)
+    snprintf(buf, sizeof(buf), "collide%d", i);
 #else
     sprintf(buf, "collide%d", i);
 #endif
@@ -92,6 +94,8 @@ TEST test_hashmap_operations_and_oom(void) {
     char buf[32];
 #if defined(_MSC_VER)
     sprintf_s(buf, sizeof(buf), "collide%dx", i);
+#elif defined(__APPLE__)
+    snprintf(buf, sizeof(buf), "collide%dx", i);
 #else
     sprintf(buf, "collide%dx", i);
 #endif
@@ -106,6 +110,8 @@ TEST test_hashmap_operations_and_oom(void) {
     char buf[32];
 #if defined(_MSC_VER)
     sprintf_s(buf, sizeof(buf), "collide%d", i);
+#elif defined(__APPLE__)
+    snprintf(buf, sizeof(buf), "collide%d", i);
 #else
     sprintf(buf, "collide%d", i);
 #endif

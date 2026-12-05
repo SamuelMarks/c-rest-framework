@@ -96,7 +96,7 @@ c_rest_error_t c_rest_orm_init(struct c_rest_db_config *config,
 }
 
 c_rest_error_t c_rest_orm_cleanup(struct c_orm_pool *pool) {
-  if (!pool || pool == (struct c_orm_pool *)1) {
+  if (!pool || (size_t)pool == 1U) {
     return C_REST_OK;
   }
   if ((size_t)pool <= 4096U || pool->magic != C_REST_ORM_POOL_MAGIC) {

@@ -13,15 +13,8 @@
 
 #ifdef __cplusplus
 extern "C" {
-#endif
+#endif /* __cplusplus */
 
-/**
- * @brief Reference to a schema struct
- */
-
-/**
- * @brief Reference to a schema struct
- */
 /**
  * @brief Reference to a schema struct
  */

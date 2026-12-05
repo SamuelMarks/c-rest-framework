@@ -109,17 +109,17 @@ mock_oauth2_http_send(struct HttpTransportContext *ctx,
   (void)req;
 
   if (g_mock_client_send_err) {
-    return 1;
+    return C_ABSTRACT_HTTP_ERR_IO;
   }
   if (g_mock_client_send_err_with_res) {
     r = (struct HttpResponse *)malloc(sizeof(struct HttpResponse));
     memset(r, 0, sizeof(*r));
     *res = r;
-    return 1;
+    return C_ABSTRACT_HTTP_ERR_IO;
   }
   if (g_mock_client_send_null) {
     *res = NULL;
-    return 0;
+    return C_ABSTRACT_HTTP_SUCCESS;
   }
 
   r = (struct HttpResponse *)malloc(sizeof(struct HttpResponse));
@@ -134,7 +134,7 @@ mock_oauth2_http_send(struct HttpTransportContext *ctx,
   }
 
   *res = r;
-  return 0;
+  return C_ABSTRACT_HTTP_SUCCESS;
 }
 
 static c_rest_error_t set_test_env(const char *key, const char *val) {
@@ -199,7 +199,7 @@ static int g_mock_main_server_init_fail = 0;
 static c_rest_error_t mock_main_oauth2_server_init(c_rest_router *r,
                                                    c_orm_db_t *d) {
   if (g_mock_main_server_init_fail) {
-    return 1;
+    return C_REST_ERROR_GENERIC;
   }
   return oauth2_server_init(r, d);
 }
@@ -423,14 +423,16 @@ TEST test_client_password_grant(void) {
 
   /* Test mock_send returns error */
   g_mock_client_send_err = 1;
-  ASSERT_EQ(1, oauth2_client_password_grant("user", "pass", &access_token,
-                                            &expires_in));
+  ASSERT_EQ(
+      C_REST_ERROR_NETWORK,
+      oauth2_client_password_grant("user", "pass", &access_token, &expires_in));
   g_mock_client_send_err = 0;
 
   /* Test mock_send returns error with res non-null */
   g_mock_client_send_err_with_res = 1;
-  ASSERT_EQ(1, oauth2_client_password_grant("user", "pass", &access_token,
-                                            &expires_in));
+  ASSERT_EQ(
+      C_REST_ERROR_NETWORK,
+      oauth2_client_password_grant("user", "pass", &access_token, &expires_in));
   /* Test mock_send returns error with res non-null and free fails */
   g_mock_client_fail = 10;
   ASSERT_EQ(
@@ -587,14 +589,14 @@ static c_orm_error_t mock_db_prepare_fail(c_orm_db_t *db, const char *sql,
                                           c_orm_query_t **query) {
   if (g_mock_user_verify_fail) {
     if (sql && strstr(sql, "users")) {
-      return 1;
+      return C_ORM_ERROR_MEMORY;
     }
     return g_real_vtable.prepare(db, sql, query);
   }
   (void)db;
   (void)sql;
   (void)query;
-  return 1;
+  return C_ORM_ERROR_MEMORY;
 }
 
 static c_rest_error_t clear_test_req(struct c_rest_request *req) {

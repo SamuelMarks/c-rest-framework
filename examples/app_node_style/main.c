@@ -42,6 +42,8 @@ static c_rest_error_t handle_echo(struct c_rest_request *req,
 
 #if defined(_MSC_VER)
   sprintf_s(buf, sizeof(buf), "{\"echo\": \"Hello %s\"}", name);
+#elif defined(__APPLE__)
+  snprintf(buf, sizeof(buf), "{\"echo\": \"Hello %s\"}", name);
 #else
   sprintf(buf, "{\"echo\": \"Hello %s\"}", name);
 #endif

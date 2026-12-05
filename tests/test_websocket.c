@@ -265,7 +265,7 @@ static c_rest_error_t my_ws_on_message(struct c_rest_request *req,
   (void)payload_len;
   (void)is_binary;
   (void)user_data;
-  return 0;
+  return C_REST_OK;
 }
 
 static c_rest_error_t my_ws_on_close(struct c_rest_request *req,

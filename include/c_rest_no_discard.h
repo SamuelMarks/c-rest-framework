@@ -13,7 +13,7 @@
 
 #ifdef __cplusplus
 extern "C" {
-#endif
+#endif /* __cplusplus */
 
 #ifndef NO_DISCARD
 #if defined(__cplusplus) && __cplusplus >= 201703L

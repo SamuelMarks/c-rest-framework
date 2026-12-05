@@ -66,7 +66,7 @@ static c_abstract_http_error_t mock_send_full(struct HttpTransportContext *ctx,
 
   if (g_mock_send_return_null) {
     *res = NULL;
-    return 0;
+    return C_ABSTRACT_HTTP_SUCCESS;
   }
 
   r = (struct HttpResponse *)malloc(sizeof(struct HttpResponse));
@@ -102,7 +102,7 @@ static c_abstract_http_error_t mock_send_full(struct HttpTransportContext *ctx,
   }
 
   *res = r;
-  return 0;
+  return C_ABSTRACT_HTTP_SUCCESS;
 }
 
 static void *fail_malloc_n(size_t size) {
@@ -1155,6 +1155,9 @@ TEST test_client_end_to_end(void) {
 #if defined(_MSC_VER)
         sprintf_s(url_buf, sizeof(url_buf), "http://127.0.0.1:%u/",
                   (unsigned int)p_port);
+#elif defined(__APPLE__)
+        snprintf(url_buf, sizeof(url_buf), "http://127.0.0.1:%u/",
+                 (unsigned int)p_port);
 #else
         sprintf(url_buf, "http://127.0.0.1:%u/", (unsigned int)p_port);
 #endif

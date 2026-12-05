@@ -17,7 +17,7 @@
 
 #ifdef __cplusplus
 extern "C" {
-#endif
+#endif /* __cplusplus */
 
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
 

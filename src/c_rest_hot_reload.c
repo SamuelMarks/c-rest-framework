@@ -203,7 +203,7 @@ c_rest_error_t c_rest_hot_reload_add_watch(c_rest_hot_reload_ctx_t *ctx,
   c_rest_error_t rc;
   size_t path_len;
   char *path_copy;
-  time_t current_mtime;
+  time_t current_mtime = 0;
   c_rest_error_t err;
 
   if (!ctx || !path) {

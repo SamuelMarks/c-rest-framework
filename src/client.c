@@ -203,7 +203,11 @@ c_rest_error_t c_rest_client_init(c_rest_client_context **out_client) {
 #endif
 #endif
 #else
-  ctx->client.transport = (struct HttpTransportContext *)1;
+  {
+    static int s_mock_transport_sentinel = 0;
+    ctx->client.transport =
+        (struct HttpTransportContext *)&s_mock_transport_sentinel;
+  }
   ctx->client.send = (http_send_fn)mock_send;
 #endif
 
@@ -371,8 +375,8 @@ c_rest_error_t c_rest_client_request_sync(
   if (!client->client.send)
     return C_REST_ERROR_GENERIC;
 
-  rc =
-      (c_rest_error_t)client->client.send(client->client.transport, &req, &res);
+  rc = cah_to_rest_error(
+      client->client.send(client->client.transport, &req, &res));
   if (rc != C_REST_OK) {
     if (!res)
       goto sync_cleanup;
@@ -730,7 +734,7 @@ c_rest_error_t c_rest_proxy_request(const char *target_url, void *req,
                                     void *res) {
   c_rest_error_t rc;
   /* Simple proxy stub */
-  c_rest_client_context *client;
+  c_rest_client_context *client = NULL;
   struct c_rest_client_response *c_res = NULL;
   (void)req; /* unused in mock */
   (void)res; /* unused in mock */
@@ -1003,6 +1007,8 @@ c_rest_error_t c_rest_client_build_auth_basic(const char *username,
 
 #if defined(_MSC_VER)
   sprintf_s(concat, clen + 1, "%s:%s", username, password);
+#elif defined(__APPLE__)
+  snprintf(concat, clen + 1, "%s:%s", username, password);
 #else
   sprintf(concat, "%s:%s", username, password);
 #endif
@@ -1054,6 +1060,8 @@ b64_second_check:
 
 #if defined(_MSC_VER)
   sprintf_s(*out_header, hlen, "Basic %s", b64);
+#elif defined(__APPLE__)
+  snprintf(*out_header, hlen, "Basic %s", b64);
 #else
   sprintf(*out_header, "Basic %s", b64);
 #endif
@@ -1076,6 +1084,8 @@ c_rest_error_t c_rest_client_build_auth_bearer(const char *token,
 
 #if defined(_MSC_VER)
   sprintf_s(*out_header, hlen, "Bearer %s", token);
+#elif defined(__APPLE__)
+  snprintf(*out_header, hlen, "Bearer %s", token);
 #else
   sprintf(*out_header, "Bearer %s", token);
 #endif

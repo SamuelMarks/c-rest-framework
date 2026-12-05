@@ -22,7 +22,8 @@ c_rest_error_t c_rest_orm_transaction_start_middleware(
   if (ctx->db_pool) {
     /* Mock: Assign a dummy pointer to db_conn and pretend to start transaction
      */
-    req->db_conn = (struct c_orm_connection *)1;
+    static int s_mock_db_conn_sentinel = 0;
+    req->db_conn = (struct c_orm_connection *)&s_mock_db_conn_sentinel;
   }
 
   return C_REST_OK;

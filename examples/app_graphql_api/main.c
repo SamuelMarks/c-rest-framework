@@ -35,7 +35,7 @@ static c_rest_error_t resolve_user(const char *field_name, char **out_json,
 
   memcpy(*out_json, res, len + 1);
   *out_len = len;
-  return 0;
+  return C_REST_OK;
 }
 
 static c_rest_error_t resolve_posts(const char *field_name, char **out_json,
@@ -53,7 +53,7 @@ static c_rest_error_t resolve_posts(const char *field_name, char **out_json,
 
   memcpy(*out_json, res, len + 1);
   *out_len = len;
-  return 0;
+  return C_REST_OK;
 }
 
 static void sig_handler(int sig) {

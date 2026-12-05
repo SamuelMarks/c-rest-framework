@@ -396,6 +396,8 @@ TEST test_middleware_cases(void) {
       char fpath[128];
 #if defined(_MSC_VER)
       sprintf_s(fpath, sizeof(fpath), "test_mw_static_dir/%s", k_ext_files[k]);
+#elif defined(__APPLE__)
+      snprintf(fpath, sizeof(fpath), "test_mw_static_dir/%s", k_ext_files[k]);
 #else
       sprintf(fpath, "test_mw_static_dir/%s", k_ext_files[k]);
 #endif
@@ -448,6 +450,8 @@ TEST test_middleware_cases(void) {
         char rpath[64];
 #if defined(_MSC_VER)
         sprintf_s(rpath, sizeof(rpath), "/%s", k_ext_files[k]);
+#elif defined(__APPLE__)
+        snprintf(rpath, sizeof(rpath), "/%s", k_ext_files[k]);
 #else
         sprintf(rpath, "/%s", k_ext_files[k]);
 #endif

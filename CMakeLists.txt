@@ -6,6 +6,7 @@ if(POLICY CMP0077)
 endif()
 if(POLICY CMP0079)
     cmake_policy(SET CMP0079 NEW)
+    set(CMAKE_POLICY_DEFAULT_CMP0079 NEW)
 endif()
 if(POLICY CMP0091)
     cmake_policy(SET CMP0091 NEW)
@@ -13,6 +14,7 @@ if(POLICY CMP0091)
 endif()
 if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
+    set(CMAKE_POLICY_DEFAULT_CMP0135 NEW)
 endif()
 
 if(DEFINED CMAKE_INTERPROCEDURAL_OPTIMIZATION)
@@ -42,7 +44,11 @@ if(CMAKE_CROSSCOMPILING_EMULATOR MATCHES "wine" AND CMAKE_C_COMPILER MATCHES "cl
 endif()
 
 if(APPLE AND NOT CMAKE_OSX_DEPLOYMENT_TARGET)
-    if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+    set(_CRF_PRE_ARCH "${CMAKE_HOST_SYSTEM_PROCESSOR}")
+    if(NOT _CRF_PRE_ARCH)
+        execute_process(COMMAND uname -m OUTPUT_VARIABLE _CRF_PRE_ARCH OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    endif()
+    if(_CRF_PRE_ARCH MATCHES "arm64|aarch64")
         set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum OS X deployment version")
     else()
         set(CMAKE_OSX_DEPLOYMENT_TARGET "10.10" CACHE STRING "Minimum OS X deployment version")
@@ -282,6 +288,9 @@ option(TRY_SYS_LIB "Fallback to system packages if vcpkg is not available" ON)
 
 # Internal target-scoped build flags interface (zero global add_compile_options / add_link_options)
 add_library(c_rest_framework_build_flags INTERFACE)
+if(APPLE)
+    target_compile_definitions(c_rest_framework_build_flags INTERFACE "$<BUILD_INTERFACE:_DARWIN_C_SOURCE>")
+endif()
 
 set(_CRF_APPLE_GNU_SDK "")
 if(APPLE AND CMAKE_C_COMPILER_ID MATCHES "GNU")
@@ -317,8 +326,20 @@ if(MSVC)
         target_compile_options(c_rest_framework_build_flags INTERFACE "$<BUILD_INTERFACE:/RTC${_RTC_SUFFIX}>")
     endif()
 elseif(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    include(CheckCCompilerFlag)
     target_compile_options(c_rest_framework_build_flags INTERFACE
-        "$<BUILD_INTERFACE:-ansi;-pedantic;-Wall;-Wextra;-Werror;-Wformat=2;-Wshadow;-Wwrite-strings;-Wstrict-prototypes;-Wold-style-definition;-Wredundant-decls;-Wnested-externs>")
+        "$<BUILD_INTERFACE:-ansi;-pedantic;-Wall;-Wextra;-Werror;-Wformat=2;-Wshadow;-Wwrite-strings;-Wstrict-prototypes;-Wmissing-prototypes;-Wdeclaration-after-statement;-Wpointer-arith;-Wold-style-definition;-Wredundant-decls;-Wnested-externs>")
+    foreach(_crf_extra_flag
+        "-Wunused-result"
+        "-Wdocumentation"
+        "-Wimplicit-int-enum-cast"
+        "-Wassign-enum")
+        string(MAKE_C_IDENTIFIER "CRF_HAS${_crf_extra_flag}" _crf_flag_var)
+        check_c_compiler_flag("${_crf_extra_flag}" ${_crf_flag_var})
+        if(${_crf_flag_var})
+            target_compile_options(c_rest_framework_build_flags INTERFACE "$<BUILD_INTERFACE:${_crf_extra_flag}>")
+        endif()
+    endforeach()
     if(CMAKE_C_COMPILER_ID MATCHES "Clang" AND _CRF_LTO_ACTIVE AND NOT APPLE)
         target_link_options(c_rest_framework_build_flags INTERFACE "$<BUILD_INTERFACE:-fuse-ld=lld>")
     endif()
@@ -918,6 +939,20 @@ if(${PROJECT_NAME_SAFE}_FETCH_CDD_C)
 #define json_value_free cdd_dom_json_value_free
 #define json_value_get_boolean cdd_dom_json_value_get_boolean
 #define json_value_get_type cdd_dom_json_value_get_type
+#ifndef NO_DISCARD_TYPE
+#if defined(__cplusplus) && __cplusplus >= 201703L
+#define NO_DISCARD_TYPE [[nodiscard]]
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L
+#define NO_DISCARD_TYPE [[nodiscard]]
+#elif defined(__clang__)
+#define NO_DISCARD_TYPE __attribute__((warn_unused_result))
+#else
+#define NO_DISCARD_TYPE
+#endif
+#endif
+#ifndef NO_DISCARD_TYPEDEF
+#define NO_DISCARD_TYPEDEF
+#endif
 #endif
 " @ONLY)
         if(MSVC)
@@ -1102,6 +1137,13 @@ endforeach()
 
 if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)
     if(BUILD_TESTING)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.valgrind.supp" AND NOT MEMORYCHECK_SUPPRESSIONS_FILE)
+            set(MEMORYCHECK_SUPPRESSIONS_FILE "${CMAKE_CURRENT_SOURCE_DIR}/.valgrind.supp" CACHE FILEPATH "Valgrind suppressions file" FORCE)
+        endif()
+        if(NOT MEMORYCHECK_COMMAND_OPTIONS)
+            set(MEMORYCHECK_COMMAND_OPTIONS "--leak-check=full --error-exitcode=1" CACHE STRING "Valgrind options" FORCE)
+        endif()
+        include(CTest)
         enable_testing()
         add_subdirectory(tests)
     endif()

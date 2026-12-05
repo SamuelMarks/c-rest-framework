@@ -89,7 +89,14 @@ c_rest_error_t mock_c_rest_socket_accept(c_rest_socket_t server,
   if (((unsigned int)(g_mock_socket_fail - 5) <= 2U) |
       ((unsigned int)(g_mock_socket_fail - 11) <= 6U)) {
     g_mock_socket_fail += 100;
+#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
+    {
+      static int s_mock_client_sock = 0;
+      *out_client = (c_rest_socket_t)&s_mock_client_sock;
+    }
+#else
     *out_client = (c_rest_socket_t)12345;
+#endif
     return C_REST_OK;
   }
   if ((g_mock_socket_fail == 8) | (g_mock_socket_fail == 10)) {
@@ -149,7 +156,8 @@ c_rest_error_t mock_c_rest_tls_accept(struct c_rest_tls_context *ctx,
   if (g_mock_tls_fail == 1)
     return C_REST_ERROR_GENERIC;
   if (g_mock_tls_fail == 2) {
-    *out_conn = (struct c_rest_tls_connection *)1;
+    static int s_mock_tls_conn_sentinel = 0;
+    *out_conn = (struct c_rest_tls_connection *)&s_mock_tls_conn_sentinel;
     return C_REST_OK;
   }
   return c_rest_tls_accept(ctx, sock, out_conn);
