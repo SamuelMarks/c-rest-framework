@@ -251,11 +251,13 @@ sha256_transform(c_rest_uint32_t state[8], const unsigned char buffer[64]) {
     return seam_rc;
 #endif
 
-  for (i = 0, j = 0; i < 16; ++i, j += 4) {
+  j = 0;
+  for (i = 0; i < 16; ++i) {
     m[i] = ((c_rest_uint32_t)buffer[j] << 24) |
            ((c_rest_uint32_t)buffer[j + 1] << 16) |
            ((c_rest_uint32_t)buffer[j + 2] << 8) |
            ((c_rest_uint32_t)buffer[j + 3]);
+    j += 4;
   }
   for (i = 16; i < 64; ++i) {
     m[i] =

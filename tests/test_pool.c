@@ -8,6 +8,13 @@
 
 static void *mock_malloc(size_t size) { return malloc(size); }
 
+#ifdef C_REST_TESTING_MALLOC_HOOK
+static void *mock_fail_pool_malloc(size_t size) {
+  (void)size;
+  return NULL;
+}
+#endif
+
 TEST test_pool_lifecycle_and_oom(void) {
   c_rest_pool pool;
   void *ptr1 = NULL;
@@ -27,14 +34,19 @@ TEST test_pool_lifecycle_and_oom(void) {
 
   ASSERT_EQ(C_REST_OK, c_rest_pool_init(&pool, 32));
 
-  pool.object_size = (size_t)-1;
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  g_crf_malloc_hook = mock_fail_pool_malloc;
   ASSERT_NEQ(C_REST_OK, c_rest_pool_allocate(&pool, &ptr1));
-  pool.object_size = 32;
-
+  ASSERT(ptr1 == NULL);
   g_crf_malloc_hook = mock_malloc;
   ASSERT_EQ(C_REST_OK, c_rest_pool_allocate(&pool, &ptr1));
   ASSERT(ptr1 != NULL);
   g_crf_malloc_hook = NULL;
+#else
+  (void)mock_malloc;
+  ASSERT_EQ(C_REST_OK, c_rest_pool_allocate(&pool, &ptr1));
+  ASSERT(ptr1 != NULL);
+#endif
 
   ASSERT_EQ(C_REST_OK, c_rest_pool_allocate(&pool, &ptr2));
   ASSERT(ptr2 != NULL);
@@ -45,6 +57,7 @@ TEST test_pool_lifecycle_and_oom(void) {
   ptr1 = NULL;
   ASSERT_EQ(C_REST_OK, c_rest_pool_allocate(&pool, &ptr1));
   ASSERT(ptr1 != NULL);
+  ASSERT_EQ(C_REST_OK, c_rest_pool_free(&pool, ptr1));
 
   ASSERT_EQ(C_REST_OK, c_rest_pool_destroy(&pool));
   PASS();

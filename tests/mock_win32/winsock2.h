@@ -103,6 +103,62 @@ typedef struct _PROCESS_INFORMATION {
 #define __stdcall
 #endif
 
+#undef _WIN32_WINNT
+#undef WSAStartup
+#define WSAStartup mock_w32_WSAStartup
+#undef WSACleanup
+#define WSACleanup mock_w32_WSACleanup
+#undef socket
+#define socket mock_w32_socket
+#undef ioctlsocket
+#define ioctlsocket mock_w32_ioctlsocket
+#undef bind
+#define bind mock_w32_bind
+#undef listen
+#define listen mock_w32_listen
+#undef accept
+#define accept mock_w32_accept
+#undef closesocket
+#define closesocket mock_w32_closesocket
+#undef recv
+#define recv mock_w32_recv
+#undef send
+#define send mock_w32_send
+#undef htons
+#define htons mock_w32_htons
+#undef InitializeCriticalSection
+#define InitializeCriticalSection mock_w32_InitializeCriticalSection
+#undef EnterCriticalSection
+#define EnterCriticalSection mock_w32_EnterCriticalSection
+#undef LeaveCriticalSection
+#define LeaveCriticalSection mock_w32_LeaveCriticalSection
+#undef DeleteCriticalSection
+#define DeleteCriticalSection mock_w32_DeleteCriticalSection
+#undef CreateEventA
+#define CreateEventA mock_w32_CreateEventA
+#undef SetEvent
+#define SetEvent mock_w32_SetEvent
+#undef ResetEvent
+#define ResetEvent mock_w32_ResetEvent
+#undef PulseEvent
+#define PulseEvent mock_w32_PulseEvent
+#undef WaitForSingleObject
+#define WaitForSingleObject mock_w32_WaitForSingleObject
+#undef SignalObjectAndWait
+#define SignalObjectAndWait mock_w32_SignalObjectAndWait
+#undef CloseHandle
+#define CloseHandle mock_w32_CloseHandle
+#undef SearchPathA
+#define SearchPathA mock_w32_SearchPathA
+#undef CreateProcessA
+#define CreateProcessA mock_w32_CreateProcessA
+#undef GetExitCodeProcess
+#define GetExitCodeProcess mock_w32_GetExitCodeProcess
+#undef GetTickCount
+#define GetTickCount mock_w32_GetTickCount
+#undef GetLastError
+#define GetLastError mock_w32_GetLastError
+
 int WSAStartup(WORD wVersionRequired, WSADATA *lpWSAData);
 int WSACleanup(void);
 SOCKET socket(int af, int type, int protocol);

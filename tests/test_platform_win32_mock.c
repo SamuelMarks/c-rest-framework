@@ -25,16 +25,19 @@
 #define c_rest_get_last_error win32_c_rest_get_last_error
 
 /* clang-format off */
-#include "winsock2.h"
-#include "process.h"
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
 #include "c_rest_error.h"
+#include "c_rest_mem.h"
+#include "c_rest_log.h"
 #include "c_rest_platform.h"
 #include "c_rest_testing_mocks.h"
 #include "greatest.h"
 #include "greatest_clean.h"
-#include <stdlib.h>
-#include <string.h>
-#include <stdio.h>
+#include "winsock2.h"
+#include "process.h"
 /* clang-format on */
 
 static int g_wsa_startup_fail = 0;
@@ -102,7 +105,6 @@ int send(SOCKET s, const char *buf, int len, int flags) {
   return g_send_fail ? -1 : len;
 }
 
-#undef htons
 unsigned short htons(unsigned short hostshort) { return hostshort; }
 
 void InitializeCriticalSection(CRITICAL_SECTION *lpCriticalSection) {
@@ -448,8 +450,11 @@ TEST test_win32_threading_and_mutex(void) {
 
 TEST test_win32_cond_ops(void) {
   c_rest_error_t rc;
-  c_rest_cond_t cond = 0;
+  struct cond_impl fallback_ci;
+  c_rest_cond_t cond = (c_rest_cond_t)&fallback_ci;
   c_rest_mutex_t mtx = 0;
+
+  memset(&fallback_ci, 0, sizeof(fallback_ci));
 
   rc = win32_c_rest_mutex_create(&mtx);
   ASSERT_EQ(C_REST_OK, rc);

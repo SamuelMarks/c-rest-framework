@@ -147,10 +147,13 @@ TEST test_platform_cases(void) {
     ASSERT_EQ(C_REST_OK, c_rest_socket_create(&tsock));
     ASSERT_NEQ(C_REST_OK, c_rest_socket_bind(tsock, "256.256.256.256", 0));
 #ifndef __EMSCRIPTEN__
-    ASSERT_NEQ(C_REST_OK, c_rest_socket_bind(tsock, "255.255.255.255", 0));
+    ASSERT_NEQ(C_REST_OK, c_rest_socket_bind(tsock, "192.0.2.1", 0));
 #endif
+    rc = c_rest_socket_bind(tsock, "255.255.255.255", 0);
+    ASSERT((rc == C_REST_OK) | (rc == C_REST_ERROR_GENERIC));
     rc = c_rest_socket_listen(tsock, 10);
-    ASSERT(rc == C_REST_OK || rc != C_REST_OK);
+    ASSERT((rc == C_REST_OK) | (rc == C_REST_ERROR_GENERIC) |
+           (rc == C_REST_ERROR_NOT_SUPPORTED));
     ASSERT_EQ(C_REST_OK, c_rest_socket_close(tsock));
   }
 

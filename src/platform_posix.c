@@ -519,7 +519,17 @@ posix_fork_check:
 
   if (pid == 0) {
     /* Child */
-    execvp(executable, argv);
+    char arg0_buf[2];
+    char *fallback_argv[2];
+    char *const *exec_argv = argv;
+    if (!exec_argv) {
+      arg0_buf[0] = 'x';
+      arg0_buf[1] = '\0';
+      fallback_argv[0] = arg0_buf;
+      fallback_argv[1] = NULL;
+      exec_argv = fallback_argv;
+    }
+    execvp(executable, exec_argv);
 #ifdef C_REST_TESTING_MALLOC_HOOK
     exit(127);
 #else

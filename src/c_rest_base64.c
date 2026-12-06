@@ -152,7 +152,8 @@ static NO_DISCARD c_rest_error_t decode_internal(const char *src,
   if (*dst_len < out_len)
     return C_REST_ERROR_GENERIC;
 
-  for (i = 0, j = 0; i < in_len;) {
+  j = 0;
+  for (i = 0; i < in_len;) {
     unsigned char val_a = 0, val_b = 0, val_c = 0, val_d = 0;
     unsigned int sextet_a = 0, sextet_b = 0, sextet_c = 0, sextet_d = 0;
     unsigned long triple;

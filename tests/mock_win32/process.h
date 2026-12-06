@@ -22,6 +22,9 @@ typedef unsigned long crf_mock_uintptr_t;
 typedef uintptr_t crf_mock_uintptr_t;
 #endif
 
+#undef _beginthreadex
+#define _beginthreadex mock_w32__beginthreadex
+
 crf_mock_uintptr_t _beginthreadex(void *security, unsigned stack_size,
                                   unsigned(__stdcall *start_address)(void *),
                                   void *arglist, unsigned initflag,
