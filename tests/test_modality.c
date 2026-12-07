@@ -303,21 +303,20 @@ TEST test_modality_vtable_error_branches(void) {
   memset(&dummy_evloop, 0, sizeof(dummy_evloop));
 
   ctx.allocator.malloc_cb = malloc;
-  ctx.allocator.free_cb = my_dummy_free;
+  ctx.allocator.free_cb = free;
   ctx.listen_address = "127.0.0.1";
 
   /* 2. Logger failures for init */
   ctx.logger.log_cb = my_mock_logger_err_cb_internal;
   ASSERT_NEQ(C_REST_OK, sync_vtable.init(&ctx));
-  free(ctx.internal_state);
   ctx.internal_state = NULL;
   ASSERT_NEQ(C_REST_OK, single_thread_vtable.init(&ctx));
-  free(ctx.internal_state);
   ctx.internal_state = NULL;
   ASSERT_NEQ(C_REST_OK, multi_thread_vtable.init(&ctx));
   ctx.internal_state = NULL;
   ASSERT_NEQ(C_REST_OK, async_vtable.init(&ctx));
   ctx.internal_state = NULL;
+  ctx.allocator.free_cb = my_dummy_free;
 
   /* 3. Null ctx */
   ASSERT_NEQ(C_REST_OK, sync_vtable.init(NULL));
@@ -1639,7 +1638,7 @@ TEST test_modality_direct_vtables_and_sockets(void) {
            rc == C_REST_ERROR_INVALID_ARG || rc == C_REST_ERROR_OOM);
 
     ctx_err.allocator.malloc_cb = malloc;
-    ctx_err.allocator.free_cb = NULL;
+    ctx_err.allocator.free_cb = free;
 
     {
       c_rest_thread_t dummy_workers[65];
@@ -1665,6 +1664,7 @@ TEST test_modality_direct_vtables_and_sockets(void) {
              rc == C_REST_ERROR_NETWORK || rc == C_REST_ERROR_IO ||
              rc == C_REST_ERROR_INVALID_ARG || rc == C_REST_ERROR_OOM);
 
+      ctx_err.allocator.free_cb = NULL;
       memset(dummy_workers, 0, sizeof(dummy_workers));
       multi_st.server_sock = (c_rest_socket_t)1;
       multi_st.is_running = 1;

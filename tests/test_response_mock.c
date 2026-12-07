@@ -160,6 +160,8 @@ TEST test_response_send_tls_success(void) {
   ASSERT_EQ(C_REST_OK, c_rest_response_send(&res));
   g_mock_tls_fail = 0;
 #endif
+  res.body = NULL;
+  ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
   PASS();
 }
 
@@ -185,6 +187,8 @@ TEST test_response_send_tls_fail(void) {
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_response_send(&res));
   g_mock_tls_fail = 0;
 #endif
+  res.body = NULL;
+  ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
   PASS();
 }
 
@@ -205,6 +209,8 @@ TEST test_response_send_socket_fail_body(void) {
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_response_send(&res));
   g_mock_socket_fail = 0;
 #endif
+  res.body = NULL;
+  ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
   PASS();
 }
 
@@ -224,6 +230,8 @@ TEST test_response_send_socket_success_body(void) {
   ASSERT_EQ(C_REST_OK, c_rest_response_send(&res));
   g_mock_socket_fail = 0;
 #endif
+  res.body = NULL;
+  ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
   PASS();
 }
 
@@ -243,6 +251,8 @@ TEST test_response_send_socket_body_len_zero(void) {
   ASSERT_EQ(C_REST_OK, c_rest_response_send(&res));
   g_mock_socket_fail = 0;
 #endif
+  res.body = NULL;
+  ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
   PASS();
 }
 
@@ -260,6 +270,7 @@ TEST test_write_chunk_headers_not_sent_success(void) {
   ASSERT_EQ(C_REST_OK, c_rest_response_write_chunk(&res, "abc", 3));
   g_mock_socket_fail = 0;
 #endif
+  ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
   PASS();
 }
 
@@ -283,6 +294,7 @@ TEST test_write_chunk_headers_not_sent_fail(void) {
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_response_write_chunk(&res, "abc", 3));
   g_crf_malloc_hook = NULL;
 #endif
+  ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
   PASS();
 }
 
@@ -343,6 +355,7 @@ TEST test_response_serialize_status_text_fail(void) {
   memset(&res, 0, sizeof(res));
   res.status_code = 9999;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_response_serialize(&res, &buf, &len));
+  ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
   PASS();
 }
 
@@ -350,6 +363,7 @@ TEST test_response_send_header_overflow(void) {
   struct c_rest_response res;
   struct c_rest_connection_context ctx;
   struct c_rest_header hdr;
+  struct c_rest_header **pp;
   char key_buf[] = "X-Large";
   char val_buf[4100];
   memset(&res, 0, sizeof(res));
@@ -363,6 +377,13 @@ TEST test_response_send_header_overflow(void) {
   hdr.value = val_buf;
   res.headers = &hdr;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_response_send(&res));
+  for (pp = &res.headers; *pp != NULL; pp = &(*pp)->next) {
+    if (*pp == &hdr) {
+      *pp = hdr.next;
+      break;
+    }
+  }
+  ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
   PASS();
 }
 

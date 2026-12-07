@@ -344,15 +344,19 @@ c_rest_error_t crf_seam_sse_append(struct c_rest_string *s, const char *c,
 }
 
 c_rest_error_t crf_seam_sse_string_destroy(struct c_rest_string *s) {
-  if ((g_mock_sse_append_fail == -2) | (g_mock_sse_append_fail == -5))
-    return C_REST_ERROR_GENERIC;
+  if ((g_mock_sse_append_fail == -2) | (g_mock_sse_append_fail == -5)) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_string_destroy(s));
+  }
   return c_rest_string_destroy(s);
 }
 
 #ifdef C_REST_ENABLE_SERVER_SENT_EVENTS_SSE
 c_rest_error_t crf_seam_sse_event_destroy(struct c_rest_sse_event *ev) {
-  if (g_mock_sse_append_fail == -3)
-    return C_REST_ERROR_GENERIC;
+  if (g_mock_sse_append_fail == -3) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_sse_event_destroy(ev));
+  }
   return c_rest_sse_event_destroy(ev);
 }
 
@@ -369,8 +373,10 @@ c_rest_error_t crf_seam_hr_sse_event_init(struct c_rest_sse_event *ev) {
 }
 
 c_rest_error_t crf_seam_hr_sse_event_destroy(struct c_rest_sse_event *ev) {
-  if (g_mock_hot_reload_fail == 3)
-    return C_REST_ERROR_GENERIC;
+  if (g_mock_hot_reload_fail == 3) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_sse_event_destroy(ev));
+  }
   return c_rest_sse_event_destroy(ev);
 }
 #endif
@@ -499,8 +505,10 @@ c_rest_error_t crf_seam_tsq_mutex_destroy(c_rest_mutex_t m) {
 }
 
 c_rest_error_t crf_seam_tsq_mutex_lock(c_rest_mutex_t m) {
-  if (g_mock_tsq_fail == 3)
+  if (g_mock_tsq_fail == 3) {
+    g_mock_tsq_fail = 15;
     return C_REST_ERROR_GENERIC;
+  }
   return c_rest_mutex_lock(m);
 }
 
@@ -516,8 +524,10 @@ c_rest_error_t crf_seam_tsq_mutex_unlock(c_rest_mutex_t m) {
   unsigned int code = (unsigned int)g_mock_tsq_fail & 31U;
   if (((1UL << code) &
        ((1UL << 5) | (1UL << 6) | (1UL << 7) | (1UL << 8) | (1UL << 10) |
-        (1UL << 11) | (1UL << 12) | (1UL << 14))) != 0UL)
-    return C_REST_ERROR_GENERIC;
+        (1UL << 11) | (1UL << 12) | (1UL << 14))) != 0UL) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_mutex_unlock(m));
+  }
   return c_rest_mutex_unlock(m);
 }
 
@@ -528,8 +538,10 @@ c_rest_error_t crf_seam_tsq_cond_wait(c_rest_cond_t c, c_rest_mutex_t m) {
 }
 
 c_rest_error_t crf_seam_tsq_cond_destroy(c_rest_cond_t c) {
-  if ((g_mock_tsq_fail == 15) | (g_mock_tsq_fail == 16))
-    return C_REST_ERROR_GENERIC;
+  if ((g_mock_tsq_fail == 15) | (g_mock_tsq_fail == 16)) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_cond_destroy(c));
+  }
   return c_rest_cond_destroy(c);
 }
 

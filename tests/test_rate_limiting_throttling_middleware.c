@@ -232,6 +232,7 @@ TEST test_rate_limiter_malloc(void) {
     g_mock_rate_limit_fail = 2;
     ASSERT_NEQ(C_REST_OK, c_rest_rate_limiter_init(&rl, 10, 1, 10));
     g_mock_rate_limit_fail = 0;
+    ASSERT_EQ(C_REST_OK, c_rest_hashmap_destroy(&rl.buckets, NULL));
 
     /* 3: check lock fail */
     ASSERT_EQ(C_REST_OK, c_rest_rate_limiter_init(&rl, 10, 1, 10));

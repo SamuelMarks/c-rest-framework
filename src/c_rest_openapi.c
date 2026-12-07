@@ -444,8 +444,11 @@ c_rest_openapi_spec_add_component_schema(struct c_rest_openapi_spec *spec,
   rc = copy_string(
       (void *)(size_t)&spec->component_schemas_json[spec->n_components],
       json_schema_str);
-  if (rc != C_REST_OK)
+  if (rc != C_REST_OK) {
+    C_REST_FREE((void *)(spec->component_schemas_keys[spec->n_components]));
+    spec->component_schemas_keys[spec->n_components] = NULL;
     return rc;
+  }
 
   spec->n_components++;
   return C_REST_OK;
@@ -520,6 +523,19 @@ c_rest_openapi_spec_add_path(struct c_rest_openapi_spec *spec,
   return C_REST_OK;
 }
 
+static void openapi_set_obj_free(JSON_Object *obj, const char *name,
+                                 JSON_Value *val) {
+  if (json_object_set_value(obj, name, val) != JSONSuccess) {
+    json_value_free(val);
+  }
+}
+
+static void openapi_append_arr_free(JSON_Array *arr, JSON_Value *val) {
+  if (json_array_append_value(arr, val) != JSONSuccess) {
+    json_value_free(val);
+  }
+}
+
 static NO_DISCARD c_rest_error_t
 serialize_operation(JSON_Object *methods_obj, const char *method_name,
                     const struct c_rest_openapi_operation *op) {
@@ -554,7 +570,7 @@ serialize_operation(JSON_Object *methods_obj, const char *method_name,
         json_array_append_string(tags_arr, op->tags[i]);
       }
     }
-    json_object_set_value(op_obj, "tags", tags_val);
+    openapi_set_obj_free(op_obj, "tags", tags_val);
   }
 
   if (op->external_docs.url) {
@@ -564,7 +580,7 @@ serialize_operation(JSON_Object *methods_obj, const char *method_name,
     if (op->external_docs.description)
       json_object_set_string(ed_obj, "description",
                              op->external_docs.description);
-    json_object_set_value(op_obj, "externalDocs", ed_val);
+    openapi_set_obj_free(op_obj, "externalDocs", ed_val);
   }
 
   /* Removed old serialization */
@@ -581,13 +597,13 @@ serialize_operation(JSON_Object *methods_obj, const char *method_name,
       for (k = 0; k < op->security[i].n_scopes; k++) {
         json_array_append_string(scope_arr, op->security[i].scopes[k]);
       }
-      json_object_set_value(req_obj, op->security[i].name, scope_arr_val);
-      json_array_append_value(sec_arr, req_val);
+      openapi_set_obj_free(req_obj, op->security[i].name, scope_arr_val);
+      openapi_append_arr_free(sec_arr, req_val);
     }
-    json_object_set_value(op_obj, "security", sec_arr_val);
+    openapi_set_obj_free(op_obj, "security", sec_arr_val);
   }
 
-  json_object_set_value(methods_obj, method_name, op_val);
+  openapi_set_obj_free(methods_obj, method_name, op_val);
   return C_REST_OK;
 }
 
@@ -643,7 +659,7 @@ c_rest_openapi_spec_to_json(const struct c_rest_openapi_spec *spec,
       json_object_set_string(contact_obj, "url", spec->info.contact.url);
     if (spec->info.contact.email)
       json_object_set_string(contact_obj, "email", spec->info.contact.email);
-    json_object_set_value(info_obj, "contact", contact_val);
+    openapi_set_obj_free(info_obj, "contact", contact_val);
   }
   if (spec->info.license.name) {
     JSON_Value *license_val = json_value_init_object();
@@ -654,9 +670,9 @@ c_rest_openapi_spec_to_json(const struct c_rest_openapi_spec *spec,
                              spec->info.license.identifier);
     if (spec->info.license.url)
       json_object_set_string(license_obj, "url", spec->info.license.url);
-    json_object_set_value(info_obj, "license", license_val);
+    openapi_set_obj_free(info_obj, "license", license_val);
   }
-  json_object_set_value(root_obj, "info", info_val);
+  openapi_set_obj_free(root_obj, "info", info_val);
 
   /* Servers */
   if (spec->n_servers > 0) {
@@ -688,15 +704,15 @@ c_rest_openapi_spec_to_json(const struct c_rest_openapi_spec *spec,
             for (k = 0; k < v->n_enum_values; k++) {
               json_array_append_string(enum_arr, v->enum_values[k]);
             }
-            json_object_set_value(v_obj, "enum", enum_val);
+            openapi_set_obj_free(v_obj, "enum", enum_val);
           }
-          json_object_set_value(vars_obj, v->name, v_val);
+          openapi_set_obj_free(vars_obj, v->name, v_val);
         }
-        json_object_set_value(s_obj, "variables", vars_val);
+        openapi_set_obj_free(s_obj, "variables", vars_val);
       }
-      json_array_append_value(servers_arr, s_val);
+      openapi_append_arr_free(servers_arr, s_val);
     }
-    json_object_set_value(root_obj, "servers", servers_val);
+    openapi_set_obj_free(root_obj, "servers", servers_val);
   }
 
   /* Tags */
@@ -727,11 +743,11 @@ c_rest_openapi_spec_to_json(const struct c_rest_openapi_spec *spec,
         if (spec->tags[i].external_docs.description)
           json_object_set_string(ed_obj, "description",
                                  spec->tags[i].external_docs.description);
-        json_object_set_value(t_obj, "externalDocs", ed_val);
+        openapi_set_obj_free(t_obj, "externalDocs", ed_val);
       }
-      json_array_append_value(tags_arr, t_val);
+      openapi_append_arr_free(tags_arr, t_val);
     }
-    json_object_set_value(root_obj, "tags", tags_val);
+    openapi_set_obj_free(root_obj, "tags", tags_val);
   }
 
   /* Paths */
@@ -751,35 +767,40 @@ c_rest_openapi_spec_to_json(const struct c_rest_openapi_spec *spec,
 
     rc = serialize_operation(path_item_obj, "get", &p->get);
     if (rc != C_REST_OK)
-      return rc;
+      goto serialize_path_err;
     rc = serialize_operation(path_item_obj, "post", &p->post);
     if (rc != C_REST_OK)
-      return rc;
+      goto serialize_path_err;
     rc = serialize_operation(path_item_obj, "put", &p->put);
     if (rc != C_REST_OK)
-      return rc;
+      goto serialize_path_err;
     rc = serialize_operation(path_item_obj, "delete", &p->del);
     if (rc != C_REST_OK)
-      return rc;
+      goto serialize_path_err;
     rc = serialize_operation(path_item_obj, "patch", &p->patch);
     if (rc != C_REST_OK)
-      return rc;
+      goto serialize_path_err;
     rc = serialize_operation(path_item_obj, "options", &p->options);
     if (rc != C_REST_OK)
-      return rc;
+      goto serialize_path_err;
     rc = serialize_operation(path_item_obj, "head", &p->head);
     if (rc != C_REST_OK)
-      return rc;
+      goto serialize_path_err;
     rc = serialize_operation(path_item_obj, "trace", &p->trace);
     if (rc != C_REST_OK)
-      return rc;
+      goto serialize_path_err;
     rc = serialize_operation(path_item_obj, "query", &p->query);
-    if (rc != C_REST_OK)
+    if (rc != C_REST_OK) {
+    serialize_path_err:
+      json_value_free(path_item_val);
+      json_value_free(paths_val);
+      json_value_free(root_val);
       return rc;
+    }
 
-    json_object_set_value(paths_obj, p->route, path_item_val);
+    openapi_set_obj_free(paths_obj, p->route, path_item_val);
   }
-  json_object_set_value(root_obj, "paths", paths_val);
+  openapi_set_obj_free(root_obj, "paths", paths_val);
 
   /* Components */
   components_val = json_value_init_object();
@@ -798,10 +819,10 @@ c_rest_openapi_spec_to_json(const struct c_rest_openapi_spec *spec,
         for (j = 0; j < spec->security[i].n_scopes; j++) {
           json_array_append_string(scope_arr, spec->security[i].scopes[j]);
         }
-        json_object_set_value(req_obj, spec->security[i].name, scope_arr_val);
-        json_array_append_value(sec_arr, req_val);
+        openapi_set_obj_free(req_obj, spec->security[i].name, scope_arr_val);
+        openapi_append_arr_free(sec_arr, req_val);
       }
-      json_object_set_value(root_obj, "security", sec_arr_val);
+      openapi_set_obj_free(root_obj, "security", sec_arr_val);
     }
 
     /* Security Schemes */
@@ -849,8 +870,8 @@ c_rest_openapi_spec_to_json(const struct c_rest_openapi_spec *spec,
                                      s->flows.implicit->scopes_keys[j],
                                      s->flows.implicit->scopes_values[j]);
             }
-            json_object_set_value(f_obj, "scopes", scopes_val);
-            json_object_set_value(flows_obj, "implicit", f_val);
+            openapi_set_obj_free(f_obj, "scopes", scopes_val);
+            openapi_set_obj_free(flows_obj, "implicit", f_val);
           }
           if (s->flows.password) {
             JSON_Value *f_val = json_value_init_object();
@@ -868,8 +889,8 @@ c_rest_openapi_spec_to_json(const struct c_rest_openapi_spec *spec,
                                      s->flows.password->scopes_keys[j],
                                      s->flows.password->scopes_values[j]);
             }
-            json_object_set_value(f_obj, "scopes", scopes_val);
-            json_object_set_value(flows_obj, "password", f_val);
+            openapi_set_obj_free(f_obj, "scopes", scopes_val);
+            openapi_set_obj_free(flows_obj, "password", f_val);
           }
           if (s->flows.client_credentials) {
             JSON_Value *f_val = json_value_init_object();
@@ -887,8 +908,8 @@ c_rest_openapi_spec_to_json(const struct c_rest_openapi_spec *spec,
                   scopes_obj, s->flows.client_credentials->scopes_keys[j],
                   s->flows.client_credentials->scopes_values[j]);
             }
-            json_object_set_value(f_obj, "scopes", scopes_val);
-            json_object_set_value(flows_obj, "clientCredentials", f_val);
+            openapi_set_obj_free(f_obj, "scopes", scopes_val);
+            openapi_set_obj_free(flows_obj, "clientCredentials", f_val);
           }
           if (s->flows.authorization_code) {
             JSON_Value *f_val = json_value_init_object();
@@ -910,16 +931,16 @@ c_rest_openapi_spec_to_json(const struct c_rest_openapi_spec *spec,
                   scopes_obj, s->flows.authorization_code->scopes_keys[j],
                   s->flows.authorization_code->scopes_values[j]);
             }
-            json_object_set_value(f_obj, "scopes", scopes_val);
-            json_object_set_value(flows_obj, "authorizationCode", f_val);
+            openapi_set_obj_free(f_obj, "scopes", scopes_val);
+            openapi_set_obj_free(flows_obj, "authorizationCode", f_val);
           }
 
-          json_object_set_value(s_obj, "flows", flows_val);
+          openapi_set_obj_free(s_obj, "flows", flows_val);
         }
 
-        json_object_set_value(sec_schemes_obj, s->name_key, s_val);
+        openapi_set_obj_free(sec_schemes_obj, s->name_key, s_val);
       }
-      json_object_set_value(components_obj, "securitySchemes", sec_schemes_val);
+      openapi_set_obj_free(components_obj, "securitySchemes", sec_schemes_val);
     }
 
     if (spec->n_components > 0) {
@@ -930,14 +951,14 @@ c_rest_openapi_spec_to_json(const struct c_rest_openapi_spec *spec,
       for (i = 0; i < spec->n_components; i++) {
         JSON_Value *parsed = json_parse_string(spec->component_schemas_json[i]);
         if (parsed) {
-          json_object_set_value(schemas_obj, spec->component_schemas_keys[i],
-                                parsed);
+          openapi_set_obj_free(schemas_obj, spec->component_schemas_keys[i],
+                               parsed);
         }
       }
-      json_object_set_value(comp_obj, "schemas", schemas_val);
+      openapi_set_obj_free(comp_obj, "schemas", schemas_val);
     }
   }
-  json_object_set_value(root_obj, "components", components_val);
+  openapi_set_obj_free(root_obj, "components", components_val);
 
   if (spec->external_docs.url) {
     JSON_Value *ed_val = json_value_init_object();
@@ -946,7 +967,7 @@ c_rest_openapi_spec_to_json(const struct c_rest_openapi_spec *spec,
     if (spec->external_docs.description)
       json_object_set_string(ed_obj, "description",
                              spec->external_docs.description);
-    json_object_set_value(root_obj, "externalDocs", ed_val);
+    openapi_set_obj_free(root_obj, "externalDocs", ed_val);
   }
 
   *out_json = json_serialize_to_string_pretty(root_val);
@@ -1133,6 +1154,7 @@ c_rest_error_t c_rest_enable_swagger_ui(struct c_rest_router *router,
   if (rc != C_REST_OK)
     return rc;
   C_REST_FREE((void *)(spec->swagger_openapi_url));
+  spec->swagger_openapi_url = NULL;
   if (C_REST_MALLOC(strlen(openapi_url) + 1,
                     (void **)&spec->swagger_openapi_url) != 0) {
     return C_REST_ERROR_OOM;

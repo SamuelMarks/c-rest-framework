@@ -237,8 +237,8 @@ TEST test_ts_queue_cases(void) {
     q3.mutex = (c_rest_mutex_t)0;
     rc = c_rest_ts_queue_destroy(&q3, NULL);
     ASSERT_FALSE(rc != C_REST_ERROR_GENERIC);
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_destroy(real_mutex));
-    ASSERT_EQ(C_REST_OK, c_rest_cond_destroy(q3.cond));
+    q3.mutex = real_mutex;
+    ASSERT_EQ(C_REST_OK, c_rest_ts_queue_destroy(&q3, NULL));
   }
 #endif
 
@@ -366,7 +366,6 @@ TEST test_ts_queue_cases(void) {
     g_mock_tsq_fail = 15;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_ts_queue_destroy(&tq, NULL));
     g_mock_tsq_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_cond_destroy(tq.cond));
   }
 #endif
 

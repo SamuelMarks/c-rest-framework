@@ -124,6 +124,7 @@ TEST test_rate_limit_error_branches(void) {
   g_mock_mutex_create_fail = 1;
   g_mock_hashmap_destroy_fail = 1;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_rate_limiter_init(&rl, 10, 60, 1));
+  ASSERT_EQ(C_REST_OK, c_rest_hashmap_destroy(&rl.buckets, NULL));
 
   /* init: fails on mutex_create fail, hashmap_destroy succeeds */
   g_mock_mutex_create_fail = 1;

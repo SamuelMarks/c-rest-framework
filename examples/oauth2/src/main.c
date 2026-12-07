@@ -44,6 +44,7 @@ int main(int argc, char **argv) {
   const char *tls_key = NULL;
 
   int i;
+  int exit_code = 1;
   c_rest_error_t run_res;
   c_rest_error_t rc;
 #if defined(_MSC_VER)
@@ -161,9 +162,9 @@ int main(int argc, char **argv) {
       } else {
         printf("Failed to load TLS cert/key.\n");
         rc = c_rest_tls_context_destroy(tls_ctx);
-        if (rc != C_REST_OK)
-          return 1;
         tls_ctx = NULL;
+        if (rc != C_REST_OK)
+          goto cleanup;
       }
     } else {
       printf("Failed to init TLS context.\n");
@@ -172,33 +173,14 @@ int main(int argc, char **argv) {
 
   if (c_rest_router_init(&router) != 0) {
     printf("Failed to init router\n");
-    if (tls_ctx) {
-      rc = c_rest_tls_context_destroy(tls_ctx);
-      if (rc != C_REST_OK)
-        return 1;
-    }
-    rc = c_rest_destroy(ctx);
-    if (rc != C_REST_OK)
-      return 1;
-    return 1;
+    goto cleanup;
   }
 
   /* Notice we only support SQLite for this example currently, but we pass
    * db_url */
   if (c_orm_sqlite_connect(db_url, &db) != 0) {
     printf("Failed to connect to SQLite\n");
-    rc = c_rest_router_destroy(router);
-    if (rc != C_REST_OK)
-      return 1;
-    if (tls_ctx) {
-      rc = c_rest_tls_context_destroy(tls_ctx);
-      if (rc != C_REST_OK)
-        return 1;
-    }
-    rc = c_rest_destroy(ctx);
-    if (rc != C_REST_OK)
-      return 1;
-    return 1;
+    goto cleanup;
   }
 
   /* Create tables (for mock setup) */
@@ -206,45 +188,19 @@ int main(int argc, char **argv) {
 
   if (oauth2_server_init(router, db) != 0) {
     printf("Failed to init oauth2 server\n");
-    rc = c_rest_router_destroy(router);
-    if (rc != C_REST_OK)
-      return 1;
-    if (tls_ctx) {
-      rc = c_rest_tls_context_destroy(tls_ctx);
-      if (rc != C_REST_OK)
-        return 1;
-    }
-    rc = c_rest_destroy(ctx);
-    if (rc != C_REST_OK)
-      return 1;
-    return 1;
+    goto cleanup;
   }
 
   rc = c_rest_enable_openapi(router, "/api/v0/openapi.json");
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   rc = c_rest_enable_swagger_ui(router, "/api/v0/docs", "/api/v0/openapi.json");
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   rc = c_rest_set_router(ctx, router);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   g_ctx = ctx;
   signal(SIGINT, (void (*)(int))(void (*)(void))handle_sigint);
@@ -259,18 +215,27 @@ int main(int argc, char **argv) {
   if (run_res != 0) {
     fprintf(stderr, "Server failed to run (error code: %d)\n", run_res);
   }
+  exit_code = run_res != 0 ? 1 : 0;
 
-  rc = c_rest_router_destroy(router);
-  if (rc != C_REST_OK)
-    return 1;
-  if (ctx->tls_ctx) {
-    rc = c_rest_tls_context_destroy(ctx->tls_ctx);
+cleanup:
+  g_ctx = NULL;
+  if (router) {
+    rc = c_rest_router_destroy(router);
     if (rc != C_REST_OK)
-      return 1;
+      exit_code = 1;
+  }
+  if (tls_ctx) {
+    rc = c_rest_tls_context_destroy(tls_ctx);
+    if (rc != C_REST_OK)
+      exit_code = 1;
   }
   rc = c_rest_destroy(ctx);
   if (rc != C_REST_OK)
-    return 1;
+    exit_code = 1;
+  if (db) {
+    c_orm_error_t db_rc = db->vtable->disconnect(db);
+    exit_code |= (int)(db_rc != C_ORM_OK);
+  }
 
-  return run_res != 0 ? 1 : 0;
+  return exit_code;
 }

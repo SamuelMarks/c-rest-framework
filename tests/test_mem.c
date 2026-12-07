@@ -381,6 +381,7 @@ TEST test_mem_cases(void) {
     g_mock_mem_fail = 2;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_mem_free(ptr));
     g_mock_mem_fail = 0;
+    ASSERT_EQ(C_REST_OK, c_rest_mem_free(ptr));
     ASSERT_EQ(C_REST_OK, c_rest_mem_tracker_cleanup());
 
     /* 4: realloc unlock fail on success */

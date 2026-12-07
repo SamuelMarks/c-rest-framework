@@ -172,6 +172,7 @@ parse_selection_set(struct c_rest_graphql_context *ctx,
   struct c_rest_graphql_node_list *list = NULL;
   size_t i;
   c_rest_error_t rc;
+  c_rest_error_t clean_err = C_REST_OK;
 
   rc = skip_whitespace(ctx);
   if (rc != C_REST_OK)
@@ -206,7 +207,7 @@ parse_selection_set(struct c_rest_graphql_context *ctx,
     if (rc != C_REST_OK) {
       c_rest_error_t free_rc = c_rest_graphql_node_free(field);
       if (free_rc != C_REST_OK)
-        return free_rc;
+        clean_err = free_rc;
       goto selection_err;
     }
   }
@@ -216,15 +217,14 @@ selection_err:
   /* Error handling: EOF without '}' or parse error inside */
   for (i = 0; i < list->count; i++) {
     c_rest_error_t free_rc = c_rest_graphql_node_free(list->nodes[i]);
-    if (free_rc != C_REST_OK) {
-      C_REST_FREE(list->nodes);
-      C_REST_FREE(list);
-      return free_rc;
-    }
+    if (free_rc != C_REST_OK)
+      clean_err = free_rc;
   }
   if (list->nodes)
     C_REST_FREE(list->nodes);
   C_REST_FREE(list);
+  if (clean_err != C_REST_OK)
+    return clean_err;
   return rc;
 }
 
@@ -373,6 +373,7 @@ c_rest_error_t c_rest_graphql_parse(const char *query, size_t query_len,
   struct c_rest_graphql_node *doc;
   struct c_rest_graphql_node *op = NULL;
   c_rest_error_t rc;
+  c_rest_error_t clean_err = C_REST_OK;
 
   if (!query || !out_doc)
     return C_REST_ERROR_GENERIC;
@@ -409,7 +410,7 @@ c_rest_error_t c_rest_graphql_parse(const char *query, size_t query_len,
     if (rc != C_REST_OK) {
       c_rest_error_t free_rc = c_rest_graphql_node_free(op);
       if (free_rc != C_REST_OK)
-        return free_rc;
+        clean_err = free_rc;
       goto doc_parse_err;
     }
     rc = skip_whitespace(&ctx);
@@ -432,23 +433,20 @@ doc_parse_err: {
   if (free_rc != C_REST_OK)
     return free_rc;
 }
+  if (clean_err != C_REST_OK)
+    return clean_err;
   return rc;
 }
 
 c_rest_error_t c_rest_graphql_node_free(struct c_rest_graphql_node *node) {
   size_t i;
+  c_rest_error_t ret_rc = C_REST_OK;
 #ifdef C_REST_TESTING_MALLOC_HOOK
   c_rest_error_t seam_rc;
 #endif
 
   if (!node)
     return C_REST_OK;
-
-#ifdef C_REST_TESTING_MALLOC_HOOK
-  seam_rc = crf_seam_graphql_free_step();
-  if (seam_rc != C_REST_OK)
-    return seam_rc;
-#endif
 
   if (node->name)
     C_REST_FREE(node->name);
@@ -462,7 +460,7 @@ c_rest_error_t c_rest_graphql_node_free(struct c_rest_graphql_node *node) {
       c_rest_error_t free_rc =
           c_rest_graphql_node_free(node->arguments->nodes[i]);
       if (free_rc != C_REST_OK)
-        return free_rc;
+        ret_rc = free_rc;
     }
     C_REST_FREE(node->arguments->nodes);
     C_REST_FREE(node->arguments);
@@ -473,7 +471,7 @@ c_rest_error_t c_rest_graphql_node_free(struct c_rest_graphql_node *node) {
       c_rest_error_t free_rc =
           c_rest_graphql_node_free(node->selection_set->nodes[i]);
       if (free_rc != C_REST_OK)
-        return free_rc;
+        ret_rc = free_rc;
     }
     C_REST_FREE(node->selection_set->nodes);
     C_REST_FREE(node->selection_set);
@@ -484,14 +482,19 @@ c_rest_error_t c_rest_graphql_node_free(struct c_rest_graphql_node *node) {
       c_rest_error_t free_rc =
           c_rest_graphql_node_free(node->definitions->nodes[i]);
       if (free_rc != C_REST_OK)
-        return free_rc;
+        ret_rc = free_rc;
     }
     C_REST_FREE(node->definitions->nodes);
     C_REST_FREE(node->definitions);
   }
 
   C_REST_FREE(node);
-  return C_REST_OK;
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  seam_rc = crf_seam_graphql_free_step();
+  if (seam_rc != C_REST_OK)
+    ret_rc = seam_rc;
+#endif
+  return ret_rc;
 }
 
 struct c_rest_graphql_resolver_entry {

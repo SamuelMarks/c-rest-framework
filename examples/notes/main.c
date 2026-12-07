@@ -52,6 +52,7 @@ static void sig_handler(int sig) {
  * @return Exit status code.
  */
 int main(void) {
+  int exit_code = 1;
   struct c_rest_context *ctx = NULL;
   c_rest_router *router = NULL;
   c_rest_error_t res;
@@ -74,9 +75,7 @@ int main(void) {
   res = c_rest_router_init(&router);
   if (res != 0) {
     printf("Failed to init router\n");
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
+    goto cleanup;
   }
 
   /*
@@ -86,87 +85,42 @@ int main(void) {
    */
   rc = c_rest_router_use(router, "/api/v0",
                          c_rest_orm_transaction_start_middleware, ctx);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   rc = c_rest_router_use_post(router, "/api/v0",
                               c_rest_orm_transaction_end_middleware, ctx);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   /* Auto-generate CRUD endpoints using the c_rest_orm_crud handlers */
   rc = c_rest_set_router(ctx, router);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   rc = c_rest_router_add(router, "GET", "/api/v0/notes",
                          c_rest_orm_crud_get_list, &note_model);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   rc = c_rest_router_add(router, "POST", "/api/v0/notes",
                          c_rest_orm_crud_create, &note_model);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   rc = c_rest_router_add(router, "GET", "/api/v0/notes/:id",
                          c_rest_orm_crud_get_one, &note_model);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   rc = c_rest_router_add(router, "PUT", "/api/v0/notes/:id",
                          c_rest_orm_crud_update, &note_model);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   rc = c_rest_router_add(router, "DELETE", "/api/v0/notes/:id",
                          c_rest_orm_crud_delete, &note_model);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   /* Fallback handler */
   rc = c_rest_router_add(router, "GET", "/*", custom_404_handler, NULL);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   /* In a real application, you would attach the router to the context
    * and start the framework:
@@ -176,16 +130,17 @@ int main(void) {
    */
 
   printf("App configured successfully. (Mock Run)\n");
+  exit_code = 0;
 
-  rc = c_rest_router_destroy(router);
-  if (rc != C_REST_OK) {
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
+cleanup:
+  if (router) {
+    rc = c_rest_router_destroy(router);
+    if (rc != C_REST_OK)
+      exit_code = 1;
   }
   rc = c_rest_destroy(ctx);
   if (rc != C_REST_OK)
-    return 1;
+    exit_code = 1;
 
-  return 0;
+  return exit_code;
 }

@@ -223,6 +223,7 @@ TEST test_compression_errors(void) {
 
 TEST test_compression_invalid_type(void) {
   c_rest_compression_ctx_t *ctx = NULL;
+  c_rest_compression_ctx_t *bad_ctx = NULL;
   unsigned char *out = NULL;
   size_t out_len = 0;
   c_rest_error_t res =
@@ -235,7 +236,13 @@ TEST test_compression_invalid_type(void) {
   ASSERT_FALSE(res != C_REST_ERROR_GENERIC);
   res = c_rest_compress_finish(ctx, &out, &out_len);
   ASSERT_FALSE(res != C_REST_ERROR_GENERIC);
+  *(int *)ctx = (int)C_REST_COMPRESSION_GZIP;
   res = c_rest_compression_ctx_destroy(ctx);
+  ASSERT_FALSE(res != C_REST_OK);
+
+  ASSERT_EQ(0, C_REST_CALLOC(1, 256, &bad_ctx));
+  *(int *)bad_ctx = 999;
+  res = c_rest_compression_ctx_destroy(bad_ctx);
   ASSERT_FALSE(res != C_REST_OK);
   PASS();
 }

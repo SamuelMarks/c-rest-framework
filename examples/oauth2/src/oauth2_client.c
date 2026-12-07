@@ -15,12 +15,12 @@
 static char *g_token_url = NULL;
 static char *g_client_id = NULL;
 static char *g_client_secret = NULL;
-static c_orm_db_t *g_db = NULL;
 static c_rest_client_context *g_client_ctx = NULL;
 
 c_rest_error_t oauth2_client_init(const char *token_url, const char *client_id,
                                   const char *client_secret, c_orm_db_t *db) {
   c_rest_error_t rc;
+  (void)db;
 #if !defined(CDD_DOS) && defined(C_REST_TESTING_MALLOC_HOOK)
   json_set_allocation_functions(test_c_rest_default_malloc,
                                 test_c_rest_internal_free);
@@ -58,8 +58,6 @@ c_rest_error_t oauth2_client_init(const char *token_url, const char *client_id,
   strcpy(g_client_id, client_id);
   strcpy(g_client_secret, client_secret);
 #endif
-
-  g_db = db;
 
   rc = c_rest_client_init(&g_client_ctx);
   if (rc != C_REST_OK) {
@@ -208,9 +206,9 @@ c_rest_error_t oauth2_client_cleanup(void) {
   }
   if (g_client_ctx) {
     c_rest_error_t destroy_rc = c_rest_client_destroy(g_client_ctx);
-    g_client_ctx = NULL;
     if (destroy_rc != C_REST_OK)
       return destroy_rc;
+    g_client_ctx = NULL;
   }
   return C_REST_OK;
 }

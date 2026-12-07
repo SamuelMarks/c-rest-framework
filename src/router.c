@@ -119,6 +119,9 @@ static void free_node(struct c_rest_route_node *node) {
     return;
 
   C_REST_FREE((void *)(node->segment));
+  if (node->var_name) {
+    C_REST_FREE((void *)(node->var_name));
+  }
 
   h = node->handlers;
   while (h) {
@@ -343,6 +346,7 @@ c_rest_router_add_websocket(c_rest_router *router, const char *path,
                             c_rest_websocket_on_close_fn on_close,
                             void *user_data) {
   struct c_rest_ws_route_data *ws_data = NULL;
+  c_rest_error_t rc;
 
   if (!router || !path)
     return C_REST_ERROR_GENERIC;
@@ -354,8 +358,13 @@ c_rest_router_add_websocket(c_rest_router *router, const char *path,
   ws_data->on_close = on_close;
   ws_data->user_data = user_data;
 
-  return c_rest_router_add(router, "GET", path, c_rest_ws_upgrade_handler,
-                           ws_data);
+  rc = c_rest_router_add(router, "GET", path, c_rest_ws_upgrade_handler,
+                         ws_data);
+  if (rc != C_REST_OK) {
+    C_REST_FREE((void *)(ws_data));
+    return rc;
+  }
+  return C_REST_OK;
 }
 
 c_rest_error_t c_rest_router_add_websocket_openapi(
@@ -401,6 +410,7 @@ c_rest_error_t c_rest_router_add_sse(c_rest_router *router, const char *path,
                                      c_rest_handler_fn handler,
                                      void *user_data) {
   struct c_rest_sse_route_data *sse_data = NULL;
+  c_rest_error_t rc;
 
   if (!router || !path)
     return C_REST_ERROR_GENERIC;
@@ -412,8 +422,13 @@ c_rest_error_t c_rest_router_add_sse(c_rest_router *router, const char *path,
   sse_data->handler = handler;
   sse_data->user_data = user_data;
 
-  return c_rest_router_add(router, "GET", path, c_rest_sse_handler_wrapper,
-                           sse_data);
+  rc = c_rest_router_add(router, "GET", path, c_rest_sse_handler_wrapper,
+                         sse_data);
+  if (rc != C_REST_OK) {
+    C_REST_FREE((void *)(sse_data));
+    return rc;
+  }
+  return C_REST_OK;
 }
 
 c_rest_error_t
@@ -556,6 +571,7 @@ c_rest_error_t c_rest_router_add_template(
     const struct c_rest_template_context *ctx,
     c_rest_template_data_fn data_provider, void *user_data) {
   struct c_rest_template_route_data *route_data = NULL;
+  c_rest_error_t rc;
 
   if (!router || !path || !ctx || !data_provider) {
     return C_REST_ERROR_GENERIC;
@@ -570,8 +586,13 @@ c_rest_error_t c_rest_router_add_template(
   route_data->data_provider = data_provider;
   route_data->user_data = user_data;
 
-  return c_rest_router_add(router, method, path, c_rest_template_handler,
-                           route_data);
+  rc = c_rest_router_add(router, method, path, c_rest_template_handler,
+                         route_data);
+  if (rc != C_REST_OK) {
+    C_REST_FREE((void *)(route_data));
+    return rc;
+  }
+  return C_REST_OK;
 }
 
 c_rest_error_t c_rest_router_add_template_openapi(

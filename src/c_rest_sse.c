@@ -91,28 +91,26 @@ c_rest_error_t c_rest_sse_event_clone(const struct c_rest_sse_event *src,
   if (!src || !dest) {
     return C_REST_ERROR_GENERIC;
   }
+  dest->id = NULL;
+  dest->event = NULL;
+  dest->data = NULL;
+  dest->retry = -1;
   if (src->id) {
     rc = c_rest_sse_strdup(src->id, &dest->id);
     if (rc != C_REST_OK)
       goto err;
-  } else {
-    dest->id = NULL;
   }
 
   if (src->event) {
     rc = c_rest_sse_strdup(src->event, &dest->event);
     if (rc != C_REST_OK)
       goto err;
-  } else {
-    dest->event = NULL;
   }
 
   if (src->data) {
     rc = c_rest_sse_strdup(src->data, &dest->data);
     if (rc != C_REST_OK)
       goto err;
-  } else {
-    dest->data = NULL;
   }
 
   dest->retry = src->retry;
@@ -230,8 +228,12 @@ c_rest_error_t c_rest_sse_serialize(const struct c_rest_sse_event *ev,
   *out_len = data_len;
 
   rc = c_rest_string_destroy(&s);
-  if (rc != C_REST_OK)
+  if (rc != C_REST_OK) {
+    C_REST_FREE(*out_buf);
+    *out_buf = NULL;
+    *out_len = 0;
     return rc;
+  }
 
   return C_REST_OK;
 

@@ -635,11 +635,6 @@ c_rest_error_t c_rest_response_send_file(struct c_rest_response *res,
 c_rest_error_t c_rest_response_cleanup(struct c_rest_response *res) {
   struct c_rest_header *h;
   struct c_rest_header *next_h;
-#ifdef C_REST_TESTING_MALLOC_HOOK
-  c_rest_error_t seam_rc = crf_seam_res_cleanup_hook();
-  if (seam_rc != C_REST_OK)
-    return seam_rc;
-#endif
 
   if (!res) {
     return C_REST_ERROR_GENERIC;
@@ -659,7 +654,11 @@ c_rest_error_t c_rest_response_cleanup(struct c_rest_response *res) {
     C_REST_FREE((void *)(res->body));
     res->body = NULL;
   }
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  return crf_seam_res_cleanup_hook();
+#else
   return C_REST_OK;
+#endif
 }
 
 static NO_DISCARD c_rest_error_t get_status_text(int status_code,
@@ -771,8 +770,10 @@ c_rest_error_t c_rest_response_serialize(struct c_rest_response *res,
   }
 
   rc = get_status_text(res->status_code ? res->status_code : 200, &status_text);
-  if (rc != C_REST_OK)
+  if (rc != C_REST_OK) {
+    C_REST_FREE((void *)(buf));
     return rc;
+  }
 
 #if defined(_MSC_VER)
   offset +=

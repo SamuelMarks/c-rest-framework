@@ -539,6 +539,22 @@ TEST test_openapi_partial_schemas_and_router_docs(void) {
     ASSERT(strstr(json_out, "email@example.com") != NULL);
     json_free_serialized_string(json_out);
 
+    {
+      int oi;
+      c_rest_error_t oi_rc;
+      for (oi = 0; oi < 60; oi++) {
+        g_crf_malloc_hook = fail_malloc_n;
+        g_malloc_fail_after = oi;
+        json_out = NULL;
+        oi_rc = c_rest_openapi_spec_to_json(sp, &json_out);
+        ASSERT(oi_rc == C_REST_OK || oi_rc == C_REST_ERROR_OOM ||
+               oi_rc == C_REST_ERROR_GENERIC);
+        json_free_serialized_string(json_out);
+      }
+      g_crf_malloc_hook = NULL;
+      g_malloc_fail_after = -1;
+    }
+
     ASSERT_EQ(C_REST_OK, c_rest_openapi_spec_destroy(sp));
   }
 

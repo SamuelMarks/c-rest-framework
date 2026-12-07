@@ -473,6 +473,12 @@ TEST test_router_null_and_oom_branches(void) {
     ASSERT_NEQ(C_REST_OK, c_rest_router_add_template_openapi(
                               r2, "GET", "/tpl_api2", &dummy_ctx, dummy_tpl_fn,
                               NULL, &op_meta));
+    g_router_fail_malloc_at = -1;
+    fail_malloc_n(0);
+    g_router_fail_malloc_at = 2;
+    ASSERT_NEQ(C_REST_OK,
+               c_rest_router_add_template(r2, "GET", "/tpl_oom2", &dummy_ctx,
+                                          dummy_tpl_fn, NULL));
     g_crf_malloc_hook = NULL;
     g_router_fail_malloc_at = 0;
 #endif

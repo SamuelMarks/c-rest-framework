@@ -75,15 +75,18 @@ static c_rest_error_t mock_ex_c_rest_router_add(c_rest_router *r, const char *m,
 
 static int g_ex_router_destroy_fail = 0;
 static c_rest_error_t mock_ex_c_rest_router_destroy(c_rest_router *r) {
-  if (g_ex_router_destroy_fail)
-    return C_REST_ERROR_GENERIC;
+  if (g_ex_router_destroy_fail) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_router_destroy(r));
+  }
   return c_rest_router_destroy(r);
 }
 
 static int g_ex_destroy_fail = 0;
 static c_rest_error_t mock_ex_c_rest_destroy(struct c_rest_context *c) {
-  if (g_ex_destroy_fail)
-    return C_REST_ERROR_GENERIC;
+  if (g_ex_destroy_fail) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC | (int)c_rest_destroy(c));
+  }
   return c_rest_destroy(c);
 }
 
@@ -154,8 +157,10 @@ static c_rest_error_t mock_h23_format_response(c_rest_http23_ctx_t *c,
 }
 static int g_h23_ctx_destroy_fail = 0;
 static c_rest_error_t mock_h23_ctx_destroy(c_rest_http23_ctx_t *c) {
-  if (g_h23_ctx_destroy_fail)
-    return C_REST_ERROR_GENERIC;
+  if (g_h23_ctx_destroy_fail) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_http23_ctx_destroy(c));
+  }
   return c_rest_http23_ctx_destroy(c);
 }
 #define c_rest_http23_process mock_h23_process
@@ -265,8 +270,10 @@ static c_rest_error_t mock_tpl_add_route(c_rest_router *r, const char *m,
 static int g_tpl_destroy_fail = 0;
 static c_rest_error_t
 mock_tpl_destroy(struct c_rest_template_context *c) {
-  if (g_tpl_destroy_fail)
-    return C_REST_ERROR_GENERIC;
+  if (g_tpl_destroy_fail) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_template_destroy(c));
+  }
   return c_rest_template_destroy(c);
 }
 #define c_rest_template_init mock_tpl_init
@@ -298,8 +305,10 @@ mock_https_tls_ctx_init(struct c_rest_tls_context **c) {
 static int g_https_tls_ctx_destroy_fail = 0;
 static c_rest_error_t
 mock_https_tls_ctx_destroy(struct c_rest_tls_context *c) {
-  if (g_https_tls_ctx_destroy_fail)
-    return C_REST_ERROR_GENERIC;
+  if (g_https_tls_ctx_destroy_fail) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_tls_context_destroy(c));
+  }
   return c_rest_tls_context_destroy(c);
 }
 #define c_rest_tls_init mock_https_tls_init
@@ -350,8 +359,10 @@ static c_rest_error_t mock_hr_register_routes(c_rest_router *r,
 }
 static int g_hr_destroy_fail = 0;
 static c_rest_error_t mock_hr_destroy(c_rest_hot_reload_ctx_t *c) {
-  if (g_hr_destroy_fail)
-    return C_REST_ERROR_GENERIC;
+  if (g_hr_destroy_fail) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_hot_reload_destroy(c));
+  }
   return c_rest_hot_reload_destroy(c);
 }
 static int g_hr_start_fail = 0;
@@ -363,8 +374,10 @@ static c_rest_error_t mock_hr_start(c_rest_hot_reload_ctx_t *c,
 }
 static int g_hr_platform_cleanup_fail = 0;
 static c_rest_error_t mock_hr_platform_cleanup(void) {
-  if (g_hr_platform_cleanup_fail)
-    return C_REST_ERROR_GENERIC;
+  if (g_hr_platform_cleanup_fail) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_platform_cleanup());
+  }
   return c_rest_platform_cleanup();
 }
 #define c_rest_platform_init mock_hr_platform_init
@@ -479,8 +492,10 @@ static c_rest_error_t mock_multi_parser_exec(c_rest_multipart_parser *p,
 static int g_multi_parser_destroy_fail = 0;
 static c_rest_error_t
 mock_multi_parser_destroy(c_rest_multipart_parser *p) {
-  if (g_multi_parser_destroy_fail)
-    return C_REST_ERROR_GENERIC;
+  if (g_multi_parser_destroy_fail) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_multipart_parser_destroy(p));
+  }
   return c_rest_multipart_parser_destroy(p);
 }
 
@@ -556,8 +571,10 @@ static c_rest_error_t mock_gql_add_route(c_rest_router *r, const char *p,
 static int g_gql_schema_free_fail = 0;
 static c_rest_error_t
 mock_gql_schema_free(struct c_rest_graphql_schema *s) {
-  if (g_gql_schema_free_fail)
-    return C_REST_ERROR_GENERIC;
+  if (g_gql_schema_free_fail) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_graphql_schema_free(s));
+  }
   return c_rest_graphql_schema_free(s);
 }
 

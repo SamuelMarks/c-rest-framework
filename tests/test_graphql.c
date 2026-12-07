@@ -627,7 +627,6 @@ TEST test_graphql_mock_run(void) {
   ASSERT_EQ(C_REST_OK, c_rest_graphql_parse("query { a }", 11, &doc));
   ASSERT_NEQ(C_REST_OK, c_rest_graphql_node_free(doc));
   g_mock_graphql_free_countdown = -1;
-  ASSERT_EQ(C_REST_OK, c_rest_graphql_node_free(doc));
   doc = NULL;
 
   g_mock_graphql_free_countdown = 0;
@@ -670,51 +669,41 @@ TEST test_graphql_mock_run(void) {
   /* Lines 383 & 394: fail c_rest_graphql_node_free inside arguments /
    * selection_set */
   {
-    struct c_rest_graphql_node *n;
+    struct c_rest_graphql_node *n1;
+    struct c_rest_graphql_node *n2;
     struct c_rest_graphql_node *arg;
     struct c_rest_graphql_node *sel;
     struct c_rest_graphql_node_list *args_list;
     struct c_rest_graphql_node_list *sel_list;
 
-    n = (struct c_rest_graphql_node *)calloc(
-        1, sizeof(struct c_rest_graphql_node));
-    arg = (struct c_rest_graphql_node *)calloc(
-        1, sizeof(struct c_rest_graphql_node));
-    sel = (struct c_rest_graphql_node *)calloc(
-        1, sizeof(struct c_rest_graphql_node));
-    args_list = (struct c_rest_graphql_node_list *)calloc(
-        1, sizeof(struct c_rest_graphql_node_list));
-    sel_list = (struct c_rest_graphql_node_list *)calloc(
-        1, sizeof(struct c_rest_graphql_node_list));
+    ASSERT_EQ(0, C_REST_CALLOC(1, sizeof(struct c_rest_graphql_node), &n1));
+    ASSERT_EQ(0, C_REST_CALLOC(1, sizeof(struct c_rest_graphql_node), &n2));
+    ASSERT_EQ(0, C_REST_CALLOC(1, sizeof(struct c_rest_graphql_node), &arg));
+    ASSERT_EQ(0, C_REST_CALLOC(1, sizeof(struct c_rest_graphql_node), &sel));
+    ASSERT_EQ(0, C_REST_CALLOC(1, sizeof(struct c_rest_graphql_node_list),
+                               &args_list));
+    ASSERT_EQ(0, C_REST_CALLOC(1, sizeof(struct c_rest_graphql_node_list),
+                               &sel_list));
 
-    args_list->nodes = (struct c_rest_graphql_node **)calloc(
-        1, sizeof(struct c_rest_graphql_node *));
+    ASSERT_EQ(0, C_REST_CALLOC(1, sizeof(struct c_rest_graphql_node *),
+                               &args_list->nodes));
     args_list->nodes[0] = arg;
     args_list->count = 1;
-    n->arguments = args_list;
+    n1->arguments = args_list;
 
-    g_mock_graphql_free_countdown = 1;
-    ASSERT_NEQ(C_REST_OK, c_rest_graphql_node_free(n));
+    g_mock_graphql_free_countdown = 0;
+    ASSERT_NEQ(C_REST_OK, c_rest_graphql_node_free(n1));
     g_mock_graphql_free_countdown = -1;
 
-    n->arguments = NULL;
-    sel_list->nodes = (struct c_rest_graphql_node **)calloc(
-        1, sizeof(struct c_rest_graphql_node *));
+    ASSERT_EQ(0, C_REST_CALLOC(1, sizeof(struct c_rest_graphql_node *),
+                               &sel_list->nodes));
     sel_list->nodes[0] = sel;
     sel_list->count = 1;
-    n->selection_set = sel_list;
+    n2->selection_set = sel_list;
 
-    g_mock_graphql_free_countdown = 1;
-    ASSERT_NEQ(C_REST_OK, c_rest_graphql_node_free(n));
+    g_mock_graphql_free_countdown = 0;
+    ASSERT_NEQ(C_REST_OK, c_rest_graphql_node_free(n2));
     g_mock_graphql_free_countdown = -1;
-
-    free(args_list->nodes);
-    free(args_list);
-    free(arg);
-    free(sel_list->nodes);
-    free(sel_list);
-    free(sel);
-    free(n);
   }
 #endif
 

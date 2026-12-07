@@ -118,6 +118,7 @@ TEST test_request_response_null_and_edge_cases(void) {
     memset(&res_n, 0, sizeof(res_n));
     ASSERT_EQ(C_REST_OK, c_rest_response_serialize(&res_n, &ob, &ol));
     C_REST_FREE(ob);
+    ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res_n));
   }
 
   {
@@ -129,6 +130,8 @@ TEST test_request_response_null_and_edge_cases(void) {
     res_b.body_len = 0;
     ASSERT_EQ(C_REST_OK, c_rest_response_serialize(&res_b, &ob, &ol));
     C_REST_FREE(ob);
+    res_b.body = NULL;
+    ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res_b));
   }
 
   {
@@ -143,6 +146,7 @@ TEST test_request_response_null_and_edge_cases(void) {
       rc = c_rest_response_serialize(&r, &ob, &ol);
       ASSERT(rc == C_REST_OK || rc == C_REST_ERROR_GENERIC);
       C_REST_FREE(ob);
+      ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&r));
     }
   }
 
@@ -246,6 +250,7 @@ TEST test_request_response_null_and_edge_cases(void) {
     memset(&res_zero, 0, sizeof(res_zero));
     ASSERT_EQ(C_REST_OK, c_rest_response_serialize(&res_zero, &ob, &ol));
     C_REST_FREE(ob);
+    ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res_zero));
   }
 
   ASSERT_NEQ(C_REST_OK, c_rest_response_send(NULL));
@@ -601,6 +606,8 @@ TEST test_request_response_extra_branches_and_mocks(void) {
       res2_ex.body_len = 4;
       rc = c_rest_response_send(&res2_ex);
       ASSERT(rc == C_REST_OK || rc == C_REST_ERROR_GENERIC);
+      res2_ex.body = NULL;
+      ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res2_ex));
 
       memset(&res2_ex, 0, sizeof(res2_ex));
       conn_ctx.tls_conn = (struct c_rest_tls_connection *)1;
@@ -611,6 +618,7 @@ TEST test_request_response_extra_branches_and_mocks(void) {
       ASSERT(rc == C_REST_OK || rc == C_REST_ERROR_GENERIC ||
              rc == C_REST_ERROR_TLS);
       res2_ex.body = NULL;
+      ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res2_ex));
     }
   }
 
@@ -688,6 +696,7 @@ TEST test_request_response_extra_branches_and_mocks(void) {
 #endif
 
     ASSERT_NEQ(C_REST_OK, c_rest_response_cleanup(NULL));
+    ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res3));
   }
 
   {

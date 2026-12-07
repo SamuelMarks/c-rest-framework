@@ -64,15 +64,18 @@ c_rest_error_t c_rest_parser_should_keep_alive(c_rest_parser_context *ctx,
 }
 
 c_rest_error_t c_rest_parser_destroy(c_rest_parser_context *ctx) {
-#ifdef C_REST_TESTING_MALLOC_HOOK
-  c_rest_error_t seam_rc = crf_seam_parser_destroy_hook();
-  if (seam_rc != C_REST_OK)
-    return seam_rc;
-#endif
+  c_rest_error_t rc;
   if (!ctx || !ctx->vtable || !ctx->vtable->destroy) {
     return C_REST_ERROR_GENERIC;
   }
-  return ctx->vtable->destroy(ctx);
+  rc = ctx->vtable->destroy(ctx);
+  if (rc != C_REST_OK)
+    return rc;
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  return crf_seam_parser_destroy_hook();
+#else
+  return C_REST_OK;
+#endif
 }
 
 /* Basic parser implementation */

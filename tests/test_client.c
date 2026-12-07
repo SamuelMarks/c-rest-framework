@@ -392,9 +392,11 @@ TEST test_client_mocks_and_null_guards(void) {
         http_send_fn old_send = tc->client.send;
         tc->client.send = mock_send_full;
         g_mock_client_fail = 10;
+        async_called = 0;
         ASSERT_NEQ(C_REST_OK,
                    c_rest_client_request_async(tc, "http://a", "GET", NULL, 0,
                                                NULL, 0, async_callback, NULL));
+        ASSERT_EQ(1, async_called);
         g_mock_client_fail = 0;
         tc->client.send = old_send;
       }

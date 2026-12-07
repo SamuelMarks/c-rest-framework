@@ -439,11 +439,6 @@ c_rest_error_t c_rest_request_parse_json(struct c_rest_request *req,
 c_rest_error_t c_rest_request_cleanup(struct c_rest_request *req) {
   struct c_rest_header *h;
   struct c_rest_header *next_h;
-#ifdef C_REST_TESTING_MALLOC_HOOK
-  c_rest_error_t seam_rc = crf_seam_req_cleanup_hook();
-  if (seam_rc != C_REST_OK)
-    return seam_rc;
-#endif
 
   if (!req) {
     return C_REST_ERROR_GENERIC;
@@ -506,7 +501,11 @@ c_rest_error_t c_rest_request_cleanup(struct c_rest_request *req) {
     C_REST_FREE((void *)(req->body));
     req->body = NULL;
   }
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  return crf_seam_req_cleanup_hook();
+#else
   return C_REST_OK;
+#endif
 }
 
 c_rest_error_t c_rest_request_get_auth_bearer(struct c_rest_request *req,

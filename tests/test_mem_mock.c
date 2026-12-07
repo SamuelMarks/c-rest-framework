@@ -163,6 +163,7 @@ TEST test_mem_error_branches(void) {
   ASSERT_EQ(C_REST_OK, c_rest_mem_malloc(10, "file", 1, &ptr));
   g_mock_mutex_unlock_fail = 1;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_mem_free(ptr));
+  ASSERT_EQ(C_REST_OK, c_rest_mem_free(ptr));
 
   /* test lock and unlock failure in print_leaks */
   g_mock_mutex_lock_fail = 1;
@@ -259,6 +260,7 @@ TEST test_ts_queue_error_branches(void) {
   g_mock_cond_create_fail = 1;
   g_mock_mutex_destroy_fail = 1;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_ts_queue_init(q));
+  ASSERT_EQ(C_REST_OK, c_rest_mutex_destroy(q->mutex));
 
   /* test cond_create failure in init */
   g_mock_cond_create_fail = 1;

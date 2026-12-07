@@ -1125,21 +1125,28 @@ c_rest_error_t c_rest_hash_password(const char *password,
     return C_REST_ERROR_OOM;
   rc = c_rest_base64_encode(salt, C_REST_PBKDF2_SALT_LEN, salt_b64,
                             &salt_b64_len);
-  if (rc != C_REST_OK)
+  if (rc != C_REST_OK) {
+    C_REST_FREE((void *)(salt_b64));
     return rc;
+  }
   salt_b64[salt_b64_len] = '\0';
 
   rc = c_rest_base64_encode(hash, C_REST_PBKDF2_HASH_LEN, NULL, &hash_b64_len);
-  if (rc != C_REST_OK)
+  if (rc != C_REST_OK) {
+    C_REST_FREE((void *)(salt_b64));
     return rc;
+  }
   if (C_REST_MALLOC(hash_b64_len + 1, &hash_b64) != 0) {
     C_REST_FREE(salt_b64);
     return C_REST_ERROR_OOM;
   }
   rc = c_rest_base64_encode(hash, C_REST_PBKDF2_HASH_LEN, hash_b64,
                             &hash_b64_len);
-  if (rc != C_REST_OK)
+  if (rc != C_REST_OK) {
+    C_REST_FREE((void *)(salt_b64));
+    C_REST_FREE((void *)(hash_b64));
     return rc;
+  }
   hash_b64[hash_b64_len] = '\0';
 
   /* Format: $pbkdf2-sha256$i=100000$<salt_b64>$<hash_b64> */

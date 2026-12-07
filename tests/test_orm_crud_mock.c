@@ -46,6 +46,7 @@ static int g_mock_ftell_fail = 0;
 #ifdef C_REST_FRAMEWORK_USE_REAL_C_ORM
 #include "c_orm_db.h"
 #include "c_orm_sqlite.h"
+static c_orm_db_t *g_saved_reinit_db = NULL;
 static const c_orm_driver_vtable_t *g_saved_reinit_vt = NULL;
 static c_orm_driver_vtable_t g_reinit_fail_disc_vt;
 static c_orm_driver_vtable_t g_reinit_null_disc_vt;
@@ -140,11 +141,13 @@ static c_orm_error_t mock_c_orm_sqlite_connect(const char *url,
       g_reinit_fail_disc_vt.disconnect = mock_reinit_disc_fail;
       (*out_db)->vtable = &g_reinit_fail_disc_vt;
     } else if (g_mock_sqlite_conn_fail == 3) {
+      g_saved_reinit_db = *out_db;
       g_saved_reinit_vt = (*out_db)->vtable;
       g_reinit_null_disc_vt = *g_saved_reinit_vt;
       g_reinit_null_disc_vt.disconnect = NULL;
       (*out_db)->vtable = &g_reinit_null_disc_vt;
     } else if (g_mock_sqlite_conn_fail == 4) {
+      g_saved_reinit_db = *out_db;
       g_saved_reinit_vt = (*out_db)->vtable;
       (*out_db)->vtable = NULL;
     } else if (g_mock_sqlite_conn_fail == 5) {
@@ -662,9 +665,15 @@ TEST test_orm_pool_and_migrations_branches(void) {
   g_mock_sqlite_conn_fail = 3;
   pool = (struct c_orm_pool *)2;
   ASSERT_EQ(C_REST_ERROR_INVALID_ARG, c_rest_orm_init(&cfg, &pool));
+  g_saved_reinit_db->vtable = g_saved_reinit_vt;
+  ASSERT_EQ(C_ORM_OK, g_saved_reinit_db->vtable->disconnect(g_saved_reinit_db));
+  g_saved_reinit_db = NULL;
   g_mock_sqlite_conn_fail = 4;
   pool = (struct c_orm_pool *)2;
   ASSERT_EQ(C_REST_ERROR_INVALID_ARG, c_rest_orm_init(&cfg, &pool));
+  g_saved_reinit_db->vtable = g_saved_reinit_vt;
+  ASSERT_EQ(C_ORM_OK, g_saved_reinit_db->vtable->disconnect(g_saved_reinit_db));
+  g_saved_reinit_db = NULL;
   g_mock_sqlite_conn_fail = 5;
   pool = (struct c_orm_pool *)2;
   ASSERT_EQ(C_REST_ERROR_INVALID_ARG, c_rest_orm_init(&cfg, &pool));

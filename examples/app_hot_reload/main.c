@@ -41,8 +41,9 @@ static void sig_handler(int sig) {
 }
 
 int main(void) {
-  struct c_rest_context *ctx;
-  c_rest_router *router;
+  int exit_code = 1;
+  struct c_rest_context *ctx = NULL;
+  c_rest_router *router = NULL;
   c_rest_hot_reload_ctx_t *hr_ctx = NULL;
   c_rest_error_t rc;
 
@@ -52,41 +53,19 @@ int main(void) {
   signal(SIGTERM, sig_handler);
   signal(SIGINT, sig_handler);
   rc = c_rest_init(C_REST_MODALITY_MULTI_THREAD, &ctx);
-  if (rc != C_REST_OK) {
-    if (c_rest_platform_cleanup() != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   rc = c_rest_router_init(&router);
-  if (rc != C_REST_OK) {
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    if (c_rest_platform_cleanup() != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   rc = c_rest_router_add(router, "GET", "/", handle_home, NULL);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    if (c_rest_platform_cleanup() != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   rc = c_rest_hot_reload_init(&hr_ctx, NULL);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    if (c_rest_platform_cleanup() != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   rc = c_rest_hot_reload_add_watch(hr_ctx, "examples/app_hot_reload/main.c");
   if (rc != C_REST_OK) {
     rc = c_rest_hot_reload_add_watch(hr_ctx,
@@ -96,59 +75,23 @@ int main(void) {
     rc = c_rest_hot_reload_add_watch(hr_ctx,
                                      "../../examples/app_hot_reload/main.c");
   }
-  if (rc != C_REST_OK) {
-    if (c_rest_hot_reload_destroy(hr_ctx) != C_REST_OK)
-      return 1;
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    if (c_rest_platform_cleanup() != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   rc = c_rest_hot_reload_register_routes(router, "/_hot_reload");
-  if (rc != C_REST_OK) {
-    if (c_rest_hot_reload_destroy(hr_ctx) != C_REST_OK)
-      return 1;
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    if (c_rest_platform_cleanup() != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   rc = c_rest_hot_reload_start(hr_ctx, on_file_changed, NULL);
-  if (rc != C_REST_OK) {
-    if (c_rest_hot_reload_destroy(hr_ctx) != C_REST_OK)
-      return 1;
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    if (c_rest_platform_cleanup() != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
-  /* Associate with framework context if needed. */
+    /* Associate with framework context if needed. */
 #ifdef C_REST_ENABLE_HOT_RELOADING_AUTO_RESTART
   ctx->hot_reload_ctx = hr_ctx;
 #endif
 
   rc = c_rest_set_router(ctx, router);
-  if (rc != C_REST_OK) {
-    if (c_rest_hot_reload_destroy(hr_ctx) != C_REST_OK)
-      return 1;
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    if (c_rest_platform_cleanup() != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   ctx->listen_port = 8080;
   ctx->listen_address = "127.0.0.1";
@@ -158,19 +101,27 @@ int main(void) {
   if (rc != C_REST_OK) {
     printf("Server stopped with error: %d\n", rc);
   }
+  exit_code = 0;
 
-  rc = c_rest_hot_reload_destroy(hr_ctx);
-  if (rc != C_REST_OK)
-    return 1;
-  rc = c_rest_router_destroy(router);
-  if (rc != C_REST_OK)
-    return 1;
-  rc = c_rest_destroy(ctx);
-  if (rc != C_REST_OK)
-    return 1;
+cleanup:
+  if (hr_ctx) {
+    rc = c_rest_hot_reload_destroy(hr_ctx);
+    if (rc != C_REST_OK)
+      exit_code = 1;
+  }
+  if (router) {
+    rc = c_rest_router_destroy(router);
+    if (rc != C_REST_OK)
+      exit_code = 1;
+  }
+  if (ctx) {
+    rc = c_rest_destroy(ctx);
+    if (rc != C_REST_OK)
+      exit_code = 1;
+  }
   rc = c_rest_platform_cleanup();
   if (rc != C_REST_OK)
     return 1;
 
-  return 0;
+  return exit_code;
 }

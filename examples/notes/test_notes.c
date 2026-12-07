@@ -61,15 +61,18 @@ static c_rest_error_t mock_notes_c_rest_router_add(c_rest_router *r,
 
 static int g_mock_router_destroy_fail = 0;
 static c_rest_error_t mock_notes_c_rest_router_destroy(c_rest_router *r) {
-  if (g_mock_router_destroy_fail)
-    return C_REST_ERROR_GENERIC;
+  if (g_mock_router_destroy_fail) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_router_destroy(r));
+  }
   return c_rest_router_destroy(r);
 }
 
 static int g_mock_ctx_destroy_fail = 0;
 static c_rest_error_t mock_notes_c_rest_destroy(struct c_rest_context *c) {
-  if (g_mock_ctx_destroy_fail)
-    return C_REST_ERROR_GENERIC;
+  if (g_mock_ctx_destroy_fail) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC | (int)c_rest_destroy(c));
+  }
   return c_rest_destroy(c);
 }
 

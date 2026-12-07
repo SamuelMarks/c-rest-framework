@@ -124,6 +124,12 @@ endif()
 
 if(CMAKE_PROJECT_NAME STREQUAL PROJECT_NAME)
     option(BUILD_TESTING "Build tests" ON)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.valgrind.supp" AND NOT MEMORYCHECK_SUPPRESSIONS_FILE)
+        set(MEMORYCHECK_SUPPRESSIONS_FILE "${CMAKE_CURRENT_SOURCE_DIR}/.valgrind.supp" CACHE FILEPATH "Valgrind suppressions file" FORCE)
+    endif()
+    if(NOT MEMORYCHECK_COMMAND_OPTIONS)
+        set(MEMORYCHECK_COMMAND_OPTIONS "--leak-check=full --error-exitcode=1" CACHE STRING "Valgrind options" FORCE)
+    endif()
 else()
     option(BUILD_TESTING "Build tests" OFF)
 endif()
@@ -309,7 +315,7 @@ if(APPLE)
 endif()
 
 set(_CRF_APPLE_GNU_SDK "")
-if(APPLE AND CMAKE_C_COMPILER_ID MATCHES "GNU")
+if(APPLE AND CMAKE_C_COMPILER_ID MATCHES "GNU|^Clang$")
     execute_process(COMMAND xcrun --show-sdk-path OUTPUT_VARIABLE _CRF_APPLE_GNU_SDK OUTPUT_STRIP_TRAILING_WHITESPACE)
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
         set(_CRF_MACOS_MIN "11.0")
@@ -499,8 +505,7 @@ endif()
 
 FetchContent_Declare(
     greatest
-    GIT_REPOSITORY https://github.com/SamuelMarks/greatest.git
-    GIT_TAG master
+    URL https://github.com/SamuelMarks/greatest/archive/refs/heads/master.tar.gz
 )
 FetchContent_MakeAvailable(greatest)
 if(NOT TARGET c_rest_greatest)
@@ -543,8 +548,7 @@ if(${PROJECT_NAME_SAFE}_FETCH_C_FS OR ${PROJECT_NAME_SAFE}_FETCH_CDD_C OR ${PROJ
     if(NOT TARGET c89stringutils)
         FetchContent_Declare(
             c89stringutils
-            GIT_REPOSITORY https://github.com/offscale/c89stringutils.git
-            GIT_TAG master
+            URL https://github.com/offscale/c89stringutils/archive/refs/heads/master.tar.gz
         )
         FetchContent_MakeAvailable(c89stringutils)
         if(APPLE AND TARGET c89stringutils)
@@ -555,8 +559,7 @@ if(${PROJECT_NAME_SAFE}_FETCH_C_FS OR ${PROJECT_NAME_SAFE}_FETCH_CDD_C OR ${PROJ
     if(NOT TARGET c_str_span)
         FetchContent_Declare(
             c-str-span
-            GIT_REPOSITORY https://github.com/SamuelMarks/c-str-span.git
-            GIT_TAG master
+            URL https://github.com/SamuelMarks/c-str-span/archive/refs/heads/master.tar.gz
         )
         FetchContent_MakeAvailable(c-str-span)
     endif()
@@ -564,8 +567,7 @@ if(${PROJECT_NAME_SAFE}_FETCH_C_FS OR ${PROJECT_NAME_SAFE}_FETCH_CDD_C OR ${PROJ
     if(${PROJECT_NAME_SAFE}_FETCH_C_FS AND NOT TARGET cfs)
         FetchContent_Declare(
             cfs
-            GIT_REPOSITORY https://github.com/SamuelMarks/c-fs.git
-            GIT_TAG master
+            URL https://github.com/SamuelMarks/c-fs/archive/refs/heads/master.tar.gz
         )
         FetchContent_MakeAvailable(cfs)
     endif()
@@ -606,8 +608,7 @@ macro(c_rest_framework_resolve_parson)
     if(NOT parson_RESOLVED)
         FetchContent_Declare(
             parson
-            GIT_REPOSITORY https://github.com/SamuelMarks/parson.git
-            GIT_TAG master
+            URL https://github.com/SamuelMarks/parson/archive/refs/heads/master.tar.gz
         )
         set(OLD_BSL ${BUILD_SHARED_LIBS})
         set(BUILD_SHARED_LIBS OFF)
@@ -895,8 +896,7 @@ if(${PROJECT_NAME_SAFE}_FETCH_CDD_C)
 
     FetchContent_Declare(
         cdd-c
-        GIT_REPOSITORY https://github.com/SamuelMarks/cdd-c.git
-        GIT_TAG master
+        URL https://github.com/SamuelMarks/cdd-c/archive/refs/heads/master.tar.gz
     )
     set(OLD_BSL_CDD ${BUILD_SHARED_LIBS})
     set(OLD_BUILD_TESTING_GLOBAL ${BUILD_TESTING})
@@ -1028,8 +1028,7 @@ endif()
 if(${PROJECT_NAME_SAFE}_FETCH_CAH)
     FetchContent_Declare(
         c-abstract-http
-        GIT_REPOSITORY https://github.com/SamuelMarks/c-abstract-http.git
-        GIT_TAG master
+        URL https://github.com/SamuelMarks/c-abstract-http/archive/refs/heads/master.tar.gz
     )
     set(OLD_BSL_CAH ${BUILD_SHARED_LIBS})
     set(OLD_BUILD_TESTING_CAH ${BUILD_TESTING})
@@ -1056,8 +1055,7 @@ endif()
 if(${PROJECT_NAME_SAFE}_FETCH_C_ORM)
     FetchContent_Declare(
         c-orm
-        GIT_REPOSITORY https://github.com/SamuelMarks/c-orm.git
-        GIT_TAG master
+        URL https://github.com/SamuelMarks/c-orm/archive/refs/heads/master.tar.gz
     )
     set(OLD_BSL_CORM ${BUILD_SHARED_LIBS})
     set(OLD_BUILD_TESTING_CORM ${BUILD_TESTING})

@@ -150,11 +150,12 @@ c_rest_error_t c_rest_ts_queue_pop(c_rest_ts_queue *queue, void **out_data) {
   }
   queue->size--;
 
+  C_REST_FREE((void *)(node));
+
   rc = c_rest_mutex_unlock(queue->mutex);
   if (rc != C_REST_OK)
     return rc;
 
-  C_REST_FREE((void *)(node));
   *out_data = data;
   return C_REST_OK;
 }
