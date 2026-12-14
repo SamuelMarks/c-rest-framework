@@ -35,13 +35,26 @@ c_rest_error_t c_rest_request_get_header(struct c_rest_request *req,
   return C_REST_ERROR_GENERIC;
 }
 
+static void free_header_list(struct c_rest_header **head_ptr) {
+  struct c_rest_header *h = *head_ptr;
+  struct c_rest_header *next_h;
+  while (h) {
+    next_h = h->next;
+    C_REST_FREE((void *)(h->key));
+    C_REST_FREE((void *)(h->value));
+    C_REST_FREE((void *)(h));
+    h = next_h;
+  }
+  *head_ptr = NULL;
+}
+
 static NO_DISCARD c_rest_error_t
 parse_cookies_if_needed(struct c_rest_request *req) {
   c_rest_error_t rc;
   const char *cookie_str;
   const char *p;
+  struct c_rest_header *cp = NULL;
   int done = 0;
-  int log_rc = 0;
 
   if (req->cookies) {
     return C_REST_OK;
@@ -64,7 +77,6 @@ parse_cookies_if_needed(struct c_rest_request *req) {
         const char *eq = strchr(p, '=');
         const char *semi = strchr(p, ';');
         size_t key_len, val_len;
-        struct c_rest_header *cp = NULL;
 
         if (!semi) {
           semi = p + strlen(p);
@@ -80,40 +92,41 @@ parse_cookies_if_needed(struct c_rest_request *req) {
           val_len = (size_t)(semi - eq - 1);
 
           if (C_REST_MALLOC(sizeof(struct c_rest_header), &cp) != 0) {
-            log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
+            rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
             cp = NULL;
+            goto cookie_cleanup;
           }
-          if (cp) {
-            if (C_REST_MALLOC(key_len + 1, &cp->key) != 0) {
-              log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
-              cp->key = NULL;
-            }
-            if (C_REST_MALLOC(val_len + 1, &cp->value) != 0) {
-              log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
-              cp->value = NULL;
-            }
-            if (cp->key && cp->value) {
-#if defined(_MSC_VER)
-              /* CDD_SAFE_CRT */ memcpy_s(cp->key, key_len, p, key_len);
-#else
-              memcpy(cp->key, p, key_len);
-#endif
-              cp->key[key_len] = '\0';
-#if defined(_MSC_VER)
-              /* CDD_SAFE_CRT */ memcpy_s(cp->value, val_len, eq + 1, val_len);
-#else
-              memcpy(cp->value, eq + 1, val_len);
-#endif
-              cp->value[val_len] = '\0';
+          cp->key = NULL;
+          cp->value = NULL;
+          cp->next = NULL;
 
-              cp->next = req->cookies;
-              req->cookies = cp;
-            } else {
-              C_REST_FREE((void *)(cp->key));
-              C_REST_FREE((void *)(cp->value));
-              C_REST_FREE((void *)(cp));
-            }
+          if (C_REST_MALLOC(key_len + 1, &cp->key) != 0) {
+            rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
+            cp->key = NULL;
+            goto cookie_cleanup;
           }
+          if (C_REST_MALLOC(val_len + 1, &cp->value) != 0) {
+            rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
+            cp->value = NULL;
+            goto cookie_cleanup;
+          }
+
+#if defined(_MSC_VER)
+          /* CDD_SAFE_CRT */ memcpy_s(cp->key, key_len, p, key_len);
+#else
+          memcpy(cp->key, p, key_len);
+#endif
+          cp->key[key_len] = '\0';
+#if defined(_MSC_VER)
+          /* CDD_SAFE_CRT */ memcpy_s(cp->value, val_len, eq + 1, val_len);
+#else
+          memcpy(cp->value, eq + 1, val_len);
+#endif
+          cp->value[val_len] = '\0';
+
+          cp->next = req->cookies;
+          req->cookies = cp;
+          cp = NULL;
 
           p = semi;
           if (*p == ';')
@@ -122,7 +135,16 @@ parse_cookies_if_needed(struct c_rest_request *req) {
       }
     }
   }
-  return (c_rest_error_t)((int)C_REST_OK | log_rc);
+  return C_REST_OK;
+
+cookie_cleanup:
+  if (cp) {
+    C_REST_FREE((void *)(cp->key));
+    C_REST_FREE((void *)(cp->value));
+    C_REST_FREE((void *)(cp));
+  }
+  free_header_list(&req->cookies);
+  return rc;
 }
 
 c_rest_error_t c_rest_request_get_cookie(struct c_rest_request *req,
@@ -148,8 +170,8 @@ c_rest_error_t c_rest_request_get_cookie(struct c_rest_request *req,
 static NO_DISCARD c_rest_error_t
 parse_query_if_needed(struct c_rest_request *req) {
   const char *p;
-  c_rest_error_t rc;
-  int log_rc = 0;
+  c_rest_error_t rc = C_REST_OK;
+  struct c_rest_header *qp = NULL;
   if (!req->query || req->query_params) {
     return C_REST_OK; /* Already parsed or no query string */
   }
@@ -159,14 +181,15 @@ parse_query_if_needed(struct c_rest_request *req) {
     const char *eq = strchr(p, '=');
     const char *amp = strchr(p, '&');
     size_t key_len, val_len;
-    struct c_rest_header *qp;
 
     if (!amp) {
       amp = p + strlen(p);
     }
 
     if (C_REST_MALLOC(sizeof(struct c_rest_header), &qp) != 0) {
-      return C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
+      rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
+      qp = NULL;
+      goto query_cleanup;
     }
     qp->key = NULL;
     qp->value = NULL;
@@ -177,69 +200,62 @@ parse_query_if_needed(struct c_rest_request *req) {
       val_len = (size_t)(amp - eq - 1);
 
       if (C_REST_MALLOC(key_len + 1, &qp->key) != 0) {
-        log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
+        rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
         qp->key = NULL;
+        goto query_cleanup;
       }
-      if (qp->key) {
-        rc = c_rest_url_decode(qp->key, p, key_len);
-        if (rc != C_REST_OK) {
-          C_REST_FREE(qp->key);
-          C_REST_FREE(qp);
-          return rc;
-        }
+      rc = c_rest_url_decode(qp->key, p, key_len);
+      if (rc != C_REST_OK) {
+        goto query_cleanup;
       }
 
       if (C_REST_MALLOC(val_len + 1, &qp->value) != 0) {
-        log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
+        rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
         qp->value = NULL;
+        goto query_cleanup;
       }
-      if (qp->value) {
-        rc = c_rest_url_decode(qp->value, eq + 1, val_len);
-        if (rc != C_REST_OK) {
-          C_REST_FREE(qp->key);
-          C_REST_FREE(qp->value);
-          C_REST_FREE(qp);
-          return rc;
-        }
+      rc = c_rest_url_decode(qp->value, eq + 1, val_len);
+      if (rc != C_REST_OK) {
+        goto query_cleanup;
       }
     } else {
       key_len = (size_t)(amp - p);
       if (C_REST_MALLOC(key_len + 1, &qp->key) != 0) {
-        log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
+        rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
         qp->key = NULL;
+        goto query_cleanup;
       }
-      if (qp->key) {
-        rc = c_rest_url_decode(qp->key, p, key_len);
-        if (rc != C_REST_OK) {
-          C_REST_FREE(qp->key);
-          C_REST_FREE(qp);
-          return rc;
-        }
+      rc = c_rest_url_decode(qp->key, p, key_len);
+      if (rc != C_REST_OK) {
+        goto query_cleanup;
       }
       if (C_REST_MALLOC(1, &qp->value) != 0) {
-        log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
+        rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
         qp->value = NULL;
+        goto query_cleanup;
       }
-      if (qp->value) {
-        qp->value[0] = '\0';
-      }
+      qp->value[0] = '\0';
     }
 
-    if (!qp->key || !qp->value) {
-      C_REST_FREE((void *)(qp->key));
-      C_REST_FREE((void *)(qp->value));
-      C_REST_FREE((void *)(qp));
-    } else {
-      qp->next = req->query_params;
-      req->query_params = qp;
-    }
+    qp->next = req->query_params;
+    req->query_params = qp;
+    qp = NULL;
 
     if (*amp == '\0') {
       break;
     }
     p = amp + 1;
   }
-  return (c_rest_error_t)((int)C_REST_OK | log_rc);
+  return C_REST_OK;
+
+query_cleanup:
+  if (qp) {
+    C_REST_FREE((void *)(qp->key));
+    C_REST_FREE((void *)(qp->value));
+    C_REST_FREE((void *)(qp));
+  }
+  free_header_list(&req->query_params);
+  return rc;
 }
 
 c_rest_error_t c_rest_request_get_query(struct c_rest_request *req,
@@ -268,8 +284,8 @@ c_rest_error_t c_rest_request_get_query(struct c_rest_request *req,
 
 c_rest_error_t c_rest_request_parse_urlencoded(struct c_rest_request *req) {
   const char *p;
-  c_rest_error_t rc;
-  int log_rc = 0;
+  c_rest_error_t rc = C_REST_OK;
+  struct c_rest_header *qp = NULL;
   if (!req || req->form_params) {
     return C_REST_OK; /* Already parsed or no body */
   }
@@ -283,14 +299,15 @@ c_rest_error_t c_rest_request_parse_urlencoded(struct c_rest_request *req) {
     const char *eq = strchr(p, '=');
     const char *amp = strchr(p, '&');
     size_t key_len, val_len;
-    struct c_rest_header *qp;
 
     if (!amp) {
       amp = p + strlen(p);
     }
 
     if (C_REST_MALLOC(sizeof(struct c_rest_header), &qp) != 0) {
-      return C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
+      rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
+      qp = NULL;
+      goto form_cleanup;
     }
     qp->key = NULL;
     qp->value = NULL;
@@ -301,69 +318,62 @@ c_rest_error_t c_rest_request_parse_urlencoded(struct c_rest_request *req) {
       val_len = (size_t)(amp - eq - 1);
 
       if (C_REST_MALLOC(key_len + 1, &qp->key) != 0) {
-        log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
+        rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
         qp->key = NULL;
+        goto form_cleanup;
       }
-      if (qp->key) {
-        rc = c_rest_url_decode(qp->key, p, key_len);
-        if (rc != C_REST_OK) {
-          C_REST_FREE(qp->key);
-          C_REST_FREE(qp);
-          return rc;
-        }
+      rc = c_rest_url_decode(qp->key, p, key_len);
+      if (rc != C_REST_OK) {
+        goto form_cleanup;
       }
 
       if (C_REST_MALLOC(val_len + 1, &qp->value) != 0) {
-        log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
+        rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
         qp->value = NULL;
+        goto form_cleanup;
       }
-      if (qp->value) {
-        rc = c_rest_url_decode(qp->value, eq + 1, val_len);
-        if (rc != C_REST_OK) {
-          C_REST_FREE(qp->key);
-          C_REST_FREE(qp->value);
-          C_REST_FREE(qp);
-          return rc;
-        }
+      rc = c_rest_url_decode(qp->value, eq + 1, val_len);
+      if (rc != C_REST_OK) {
+        goto form_cleanup;
       }
     } else {
       key_len = (size_t)(amp - p);
       if (C_REST_MALLOC(key_len + 1, &qp->key) != 0) {
-        log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
+        rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
         qp->key = NULL;
+        goto form_cleanup;
       }
-      if (qp->key) {
-        rc = c_rest_url_decode(qp->key, p, key_len);
-        if (rc != C_REST_OK) {
-          C_REST_FREE(qp->key);
-          C_REST_FREE(qp);
-          return rc;
-        }
+      rc = c_rest_url_decode(qp->key, p, key_len);
+      if (rc != C_REST_OK) {
+        goto form_cleanup;
       }
       if (C_REST_MALLOC(1, &qp->value) != 0) {
-        log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
+        rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
         qp->value = NULL;
+        goto form_cleanup;
       }
-      if (qp->value) {
-        qp->value[0] = '\0';
-      }
+      qp->value[0] = '\0';
     }
 
-    if (!qp->key || !qp->value) {
-      C_REST_FREE((void *)(qp->key));
-      C_REST_FREE((void *)(qp->value));
-      C_REST_FREE((void *)(qp));
-    } else {
-      qp->next = req->form_params;
-      req->form_params = qp;
-    }
+    qp->next = req->form_params;
+    req->form_params = qp;
+    qp = NULL;
 
     if (*amp == '\0') {
       break;
     }
     p = amp + 1;
   }
-  return (c_rest_error_t)((int)C_REST_OK | log_rc);
+  return C_REST_OK;
+
+form_cleanup:
+  if (qp) {
+    C_REST_FREE((void *)(qp->key));
+    C_REST_FREE((void *)(qp->value));
+    C_REST_FREE((void *)(qp));
+  }
+  free_header_list(&req->form_params);
+  return rc;
 }
 
 c_rest_error_t c_rest_request_get_form_param(struct c_rest_request *req,
@@ -437,52 +447,14 @@ c_rest_error_t c_rest_request_parse_json(struct c_rest_request *req,
 }
 
 c_rest_error_t c_rest_request_cleanup(struct c_rest_request *req) {
-  struct c_rest_header *h;
-  struct c_rest_header *next_h;
-
   if (!req) {
     return C_REST_ERROR_GENERIC;
   }
 
-  h = req->headers;
-  while (h) {
-    next_h = h->next;
-    C_REST_FREE((void *)(h->key));
-    C_REST_FREE((void *)(h->value));
-    C_REST_FREE((void *)(h));
-    h = next_h;
-  }
-  req->headers = NULL;
-
-  h = req->query_params;
-  while (h) {
-    next_h = h->next;
-    C_REST_FREE((void *)(h->key));
-    C_REST_FREE((void *)(h->value));
-    C_REST_FREE((void *)(h));
-    h = next_h;
-  }
-  req->query_params = NULL;
-
-  h = req->form_params;
-  while (h) {
-    next_h = h->next;
-    C_REST_FREE((void *)(h->key));
-    C_REST_FREE((void *)(h->value));
-    C_REST_FREE((void *)(h));
-    h = next_h;
-  }
-  req->form_params = NULL;
-
-  h = req->cookies;
-  while (h) {
-    next_h = h->next;
-    C_REST_FREE((void *)(h->key));
-    C_REST_FREE((void *)(h->value));
-    C_REST_FREE((void *)(h));
-    h = next_h;
-  }
-  req->cookies = NULL;
+  free_header_list(&req->headers);
+  free_header_list(&req->query_params);
+  free_header_list(&req->form_params);
+  free_header_list(&req->cookies);
 
   {
     struct c_rest_path_var *pv = req->path_vars;
@@ -500,6 +472,7 @@ c_rest_error_t c_rest_request_cleanup(struct c_rest_request *req) {
   if (req->body) {
     C_REST_FREE((void *)(req->body));
     req->body = NULL;
+    req->body_len = 0;
   }
 #ifdef C_REST_TESTING_MALLOC_HOOK
   return crf_seam_req_cleanup_hook();
@@ -514,6 +487,8 @@ c_rest_error_t c_rest_request_get_auth_bearer(struct c_rest_request *req,
   const char *auth_val;
   if (!req || !out_token)
     return C_REST_ERROR_GENERIC;
+
+  *out_token = NULL;
 
   rc = c_rest_request_get_header(req, "Authorization", &auth_val);
   if (rc != C_REST_OK) {
@@ -543,14 +518,16 @@ c_rest_error_t c_rest_request_get_auth_basic(struct c_rest_request *req,
                                              char **out_password) {
   c_rest_error_t rc;
   const char *auth_val;
-  char *decoded;
+  char *decoded = NULL;
   size_t decoded_len;
   char *colon;
   size_t auth_len;
-  int log_rc = 0;
 
   if (!req || !out_username || !out_password)
     return C_REST_ERROR_GENERIC;
+
+  *out_username = NULL;
+  *out_password = NULL;
 
   rc = c_rest_request_get_header(req, "Authorization", &auth_val);
   if (rc != C_REST_OK) {
@@ -576,50 +553,45 @@ c_rest_error_t c_rest_request_get_auth_basic(struct c_rest_request *req,
   rc = c_rest_base64_decode(auth_val, auth_len, (unsigned char *)decoded,
                             &decoded_len);
   if (rc != C_REST_OK) {
-    C_REST_FREE((void *)(decoded));
-    return rc;
+    goto basic_cleanup;
   }
   decoded[decoded_len] = '\0';
 
   colon = strchr(decoded, ':');
   if (!colon) {
-    C_REST_FREE((void *)(decoded));
-    return C_REST_ERROR_GENERIC;
+    rc = C_REST_ERROR_GENERIC;
+    goto basic_cleanup;
   }
 
   *colon = '\0';
   if (C_REST_MALLOC(strlen(decoded) + 1, out_username) != 0) {
-    log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
     *out_username = NULL;
+    rc = C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    goto basic_cleanup;
   }
-  if (*out_username) {
 #if defined(_MSC_VER)
-    strcpy_s(*out_username, strlen(decoded) + 1, decoded);
+  strcpy_s(*out_username, strlen(decoded) + 1, decoded);
 #else
-    strcpy(*out_username, decoded);
+  strcpy(*out_username, decoded);
 #endif
-  }
 
   if (C_REST_MALLOC(strlen(colon + 1) + 1, out_password) != 0) {
-    log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
     *out_password = NULL;
+    rc = C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    goto basic_cleanup;
   }
-  if (*out_password) {
 #if defined(_MSC_VER)
-    strcpy_s(*out_password, strlen(colon + 1) + 1, colon + 1);
+  strcpy_s(*out_password, strlen(colon + 1) + 1, colon + 1);
 #else
-    strcpy(*out_password, colon + 1);
+  strcpy(*out_password, colon + 1);
 #endif
-  }
+
   C_REST_FREE((void *)(decoded));
-
-  if (!*out_username || !*out_password) {
-    if (*out_username)
-      C_REST_FREE((void *)(*out_username));
-    if (*out_password)
-      C_REST_FREE((void *)(*out_password));
-    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC | log_rc);
-  }
-
   return C_REST_OK;
+
+basic_cleanup:
+  C_REST_FREE((void *)(decoded));
+  C_REST_FREE((void *)(*out_username));
+  *out_username = NULL;
+  return rc;
 }

@@ -282,37 +282,31 @@ TEST test_rate_limiter_malloc(void) {
     g_mock_rate_limit_fail = 7;
     ASSERT_NEQ(C_REST_OK, c_rest_rate_limiter_destroy(&rl));
     g_mock_rate_limit_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_rate_limiter_destroy(&rl));
+    ASSERT_EQ(0, rl.initialized);
 
     /* 8: destroy unlock fail after map destroy */
     ASSERT_EQ(C_REST_OK, c_rest_rate_limiter_init(&rl, 10, 1, 10));
     g_mock_rate_limit_fail = 8;
     ASSERT_NEQ(C_REST_OK, c_rest_rate_limiter_destroy(&rl));
     g_mock_rate_limit_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_destroy(rl.mutex));
 
     /* 9: destroy hashmap destroy fail */
     ASSERT_EQ(C_REST_OK, c_rest_rate_limiter_init(&rl, 10, 1, 10));
     g_mock_rate_limit_fail = 9;
     ASSERT_NEQ(C_REST_OK, c_rest_rate_limiter_destroy(&rl));
     g_mock_rate_limit_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_hashmap_destroy(&rl.buckets, NULL));
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_destroy(rl.mutex));
 
     /* 10: destroy hashmap destroy fail & unlock fail */
     ASSERT_EQ(C_REST_OK, c_rest_rate_limiter_init(&rl, 10, 1, 10));
     g_mock_rate_limit_fail = 10;
     ASSERT_NEQ(C_REST_OK, c_rest_rate_limiter_destroy(&rl));
     g_mock_rate_limit_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_hashmap_destroy(&rl.buckets, NULL));
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_destroy(rl.mutex));
 
     /* 11: destroy mutex destroy fail */
     ASSERT_EQ(C_REST_OK, c_rest_rate_limiter_init(&rl, 10, 1, 10));
     g_mock_rate_limit_fail = 11;
     ASSERT_NEQ(C_REST_OK, c_rest_rate_limiter_destroy(&rl));
     g_mock_rate_limit_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_destroy(rl.mutex));
   }
 #endif
 

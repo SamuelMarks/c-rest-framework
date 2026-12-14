@@ -14,8 +14,11 @@ static int g_mock_req_cleanup_countdown = -1;
 
 static c_rest_error_t mock_c_rest_request_cleanup(struct c_rest_request *req) {
   if (g_mock_req_cleanup_countdown >= 0) {
-    if (g_mock_req_cleanup_countdown == 0)
-      return C_REST_ERROR_GENERIC;
+    if (g_mock_req_cleanup_countdown == 0) {
+      g_mock_req_cleanup_countdown = -1;
+      return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                              (int)c_rest_request_cleanup(req));
+    }
     g_mock_req_cleanup_countdown--;
   }
   return c_rest_request_cleanup(req);
@@ -62,7 +65,6 @@ TEST test_http23_error_branches(void) {
   g_mock_req_cleanup_countdown = 0;
   ASSERT_EQ(C_REST_ERROR_GENERIC, test_c_rest_http23_ctx_destroy(ctx));
   reset_mocks(NULL);
-  ASSERT_EQ(C_REST_OK, test_c_rest_http23_ctx_destroy(ctx));
 
   PASS();
 }

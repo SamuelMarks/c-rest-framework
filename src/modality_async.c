@@ -70,7 +70,8 @@ static NO_DISCARD c_rest_error_t async_init(struct c_rest_context *ctx) {
 }
 
 static NO_DISCARD c_rest_error_t async_destroy(struct c_rest_context *ctx) {
-  c_rest_error_t rc;
+  c_rest_error_t err_rc = C_REST_OK;
+  c_rest_error_t rc = C_REST_OK;
   struct async_state *state;
 
   if (!ctx || !ctx->internal_state)
@@ -79,24 +80,32 @@ static NO_DISCARD c_rest_error_t async_destroy(struct c_rest_context *ctx) {
   state = (struct async_state *)ctx->internal_state;
 
   if (state->server_sock != C_REST_INVALID_SOCKET) {
+    c_rest_socket_t sock_to_close = state->server_sock;
+    state->server_sock = C_REST_INVALID_SOCKET;
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
     if (ctx->cm_env) {
-      rc = cm_socket_close(ctx->cm_env, state->server_sock);
-      if (rc != C_REST_OK)
-        return rc;
+      rc = cm_socket_close(ctx->cm_env, sock_to_close);
+      if (rc != C_REST_OK) {
+        err_rc = rc;
+        goto async_destroy_free;
+      }
     } else {
-      rc = c_rest_socket_close(state->server_sock);
-      if (rc != C_REST_OK)
-        return rc;
+      rc = c_rest_socket_close(sock_to_close);
+      if (rc != C_REST_OK) {
+        err_rc = rc;
+        goto async_destroy_free;
+      }
     }
 #else
-    rc = c_rest_socket_close(state->server_sock);
-    if (rc != C_REST_OK)
-      return rc;
+    rc = c_rest_socket_close(sock_to_close);
+    if (rc != C_REST_OK) {
+      err_rc = rc;
+      goto async_destroy_free;
+    }
 #endif
-    state->server_sock = C_REST_INVALID_SOCKET;
   }
 
+async_destroy_free:
   if (state->evloop) {
     ctx->allocator.free_cb(state->evloop);
   }
@@ -109,11 +118,13 @@ static NO_DISCARD c_rest_error_t async_destroy(struct c_rest_context *ctx) {
     if (rc != C_REST_OK)
       return rc;
   }
-  return C_REST_OK;
+  if (err_rc != C_REST_OK)
+    return err_rc;
+  return rc;
 }
 
 static NO_DISCARD c_rest_error_t async_run(struct c_rest_context *ctx) {
-  c_rest_error_t rc;
+  c_rest_error_t rc = C_REST_OK;
   struct async_state *state;
   if (!ctx || !ctx->internal_state)
     return C_REST_ERROR_INVALID_ARG;
@@ -127,7 +138,7 @@ static NO_DISCARD c_rest_error_t async_run(struct c_rest_context *ctx) {
   if (ctx->logger.log_cb) {
     rc = ctx->logger.log_cb("ASYNC modality run started");
     if (rc != C_REST_OK)
-      return rc;
+      goto async_run_cleanup;
   }
 
   if (state->server_sock == C_REST_INVALID_SOCKET &&
@@ -137,7 +148,7 @@ static NO_DISCARD c_rest_error_t async_run(struct c_rest_context *ctx) {
     if (ctx->cm_env) {
       rc = cm_socket_create(ctx->cm_env, &state->server_sock);
       if (rc != C_REST_OK)
-        return rc;
+        goto async_run_cleanup;
       rc = cm_socket_bind(ctx->cm_env, state->server_sock, addr,
                           ctx->listen_port);
       if (rc != C_REST_OK) {
@@ -145,9 +156,11 @@ static NO_DISCARD c_rest_error_t async_run(struct c_rest_context *ctx) {
         c_rest_error_t cl_rc;
         state->server_sock = C_REST_INVALID_SOCKET;
         cl_rc = cm_socket_close(ctx->cm_env, sock_to_close);
-        if (cl_rc != C_REST_OK)
+        if (cl_rc != C_REST_OK) {
+          state->evloop->is_running = 0;
           return cl_rc;
-        return rc;
+        }
+        goto async_run_cleanup;
       }
       rc = cm_socket_listen(ctx->cm_env, state->server_sock, 128);
       if (rc != C_REST_OK) {
@@ -155,25 +168,29 @@ static NO_DISCARD c_rest_error_t async_run(struct c_rest_context *ctx) {
         c_rest_error_t cl_rc;
         state->server_sock = C_REST_INVALID_SOCKET;
         cl_rc = cm_socket_close(ctx->cm_env, sock_to_close);
-        if (cl_rc != C_REST_OK)
+        if (cl_rc != C_REST_OK) {
+          state->evloop->is_running = 0;
           return cl_rc;
-        return rc;
+        }
+        goto async_run_cleanup;
       }
     } else
 #endif
     {
       rc = c_rest_socket_create(&state->server_sock);
       if (rc != C_REST_OK)
-        return rc;
+        goto async_run_cleanup;
       rc = c_rest_socket_bind(state->server_sock, addr, ctx->listen_port);
       if (rc != C_REST_OK) {
         c_rest_socket_t sock_to_close = state->server_sock;
         c_rest_error_t cl_rc;
         state->server_sock = C_REST_INVALID_SOCKET;
         cl_rc = c_rest_socket_close(sock_to_close);
-        if (cl_rc != C_REST_OK)
+        if (cl_rc != C_REST_OK) {
+          state->evloop->is_running = 0;
           return cl_rc;
-        return rc;
+        }
+        goto async_run_cleanup;
       }
       rc = c_rest_socket_listen(state->server_sock, 128);
       if (rc != C_REST_OK) {
@@ -181,9 +198,11 @@ static NO_DISCARD c_rest_error_t async_run(struct c_rest_context *ctx) {
         c_rest_error_t cl_rc;
         state->server_sock = C_REST_INVALID_SOCKET;
         cl_rc = c_rest_socket_close(sock_to_close);
-        if (cl_rc != C_REST_OK)
+        if (cl_rc != C_REST_OK) {
+          state->evloop->is_running = 0;
           return cl_rc;
-        return rc;
+        }
+        goto async_run_cleanup;
       }
     }
   }
@@ -221,10 +240,14 @@ static NO_DISCARD c_rest_error_t async_run(struct c_rest_context *ctx) {
 #else
         cl_rc = c_rest_socket_close(client_sock);
 #endif
-        if (cl_rc != C_REST_OK)
+        if (cl_rc != C_REST_OK) {
+          state->evloop->is_running = 0;
           return cl_rc;
-        if (h_rc != C_REST_OK)
+        }
+        if (h_rc != C_REST_OK) {
+          state->evloop->is_running = 0;
           return h_rc;
+        }
       }
     }
   }
@@ -238,6 +261,10 @@ async_loop_done:
       return rc;
   }
   return C_REST_OK;
+
+async_run_cleanup:
+  state->evloop->is_running = 0;
+  return rc;
 }
 
 static NO_DISCARD c_rest_error_t async_stop(struct c_rest_context *ctx) {
@@ -250,22 +277,23 @@ static NO_DISCARD c_rest_error_t async_stop(struct c_rest_context *ctx) {
     state->evloop->is_running = 0;
   }
   if (state->server_sock != C_REST_INVALID_SOCKET) {
+    c_rest_socket_t sock_to_close = state->server_sock;
+    state->server_sock = C_REST_INVALID_SOCKET;
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
     if (ctx->cm_env) {
-      rc = cm_socket_close(ctx->cm_env, state->server_sock);
+      rc = cm_socket_close(ctx->cm_env, sock_to_close);
       if (rc != C_REST_OK)
         return rc;
     } else {
-      rc = c_rest_socket_close(state->server_sock);
+      rc = c_rest_socket_close(sock_to_close);
       if (rc != C_REST_OK)
         return rc;
     }
 #else
-    rc = c_rest_socket_close(state->server_sock);
+    rc = c_rest_socket_close(sock_to_close);
     if (rc != C_REST_OK)
       return rc;
 #endif
-    state->server_sock = C_REST_INVALID_SOCKET;
   }
   if (ctx->logger.log_cb) {
     rc = ctx->logger.log_cb("ASYNC modality stopped");

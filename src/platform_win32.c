@@ -267,17 +267,20 @@ c_rest_error_t c_rest_thread_create(c_rest_thread_t *out_thread,
 c_rest_error_t c_rest_thread_join(c_rest_thread_t thread) {
   HANDLE hThread = (HANDLE)thread;
   DWORD res;
+  c_rest_error_t rc = C_REST_OK;
 
   if (!hThread || hThread == INVALID_HANDLE_VALUE)
     return C_REST_ERROR_GENERIC;
 
   res = WaitForSingleObject(hThread, INFINITE);
   if (res != WAIT_OBJECT_0) {
-    return C_REST_ERROR_GENERIC;
+    rc = C_REST_ERROR_GENERIC;
+    goto cleanup;
   }
 
+cleanup:
   CloseHandle(hThread);
-  return C_REST_OK;
+  return rc;
 }
 
 c_rest_error_t c_rest_mutex_create(c_rest_mutex_t *out_mutex) {
@@ -338,6 +341,8 @@ c_rest_error_t c_rest_cond_create(c_rest_cond_t *out_cond) {
   if (!out_cond)
     return C_REST_ERROR_GENERIC;
 
+  *out_cond = (c_rest_cond_t)0;
+
   if (C_REST_MALLOC(sizeof(struct cond_impl), &cond) != 0) {
     return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
   }
@@ -348,6 +353,11 @@ c_rest_error_t c_rest_cond_create(c_rest_cond_t *out_cond) {
   cond->events[0] =
       CreateEventA(NULL, FALSE, FALSE, NULL); /* Auto-reset signal */
   cond->events[1] = NULL;
+  if (!cond->events[0]) {
+    DeleteCriticalSection(&cond->waiters_count_lock);
+    C_REST_FREE((void *)(cond));
+    return C_REST_ERROR_GENERIC;
+  }
 
   *out_cond = (c_rest_cond_t)cond;
   return C_REST_OK;
@@ -472,25 +482,28 @@ c_rest_error_t c_rest_process_wait(c_rest_process_t proc, int *out_exit_code) {
   HANDLE hProc = (HANDLE)proc;
   DWORD res;
   DWORD exit_code = 0;
+  c_rest_error_t rc = C_REST_OK;
 
   if (!hProc || hProc == INVALID_HANDLE_VALUE)
     return C_REST_ERROR_GENERIC;
 
   res = WaitForSingleObject(hProc, INFINITE);
   if (res != WAIT_OBJECT_0) {
-    return C_REST_ERROR_GENERIC;
+    rc = C_REST_ERROR_GENERIC;
+    goto cleanup;
   }
 
   if (out_exit_code) {
     if (!GetExitCodeProcess(hProc, &exit_code)) {
-      CloseHandle(hProc);
-      return C_REST_ERROR_GENERIC;
+      rc = C_REST_ERROR_GENERIC;
+      goto cleanup;
     }
     *out_exit_code = (int)exit_code;
   }
 
+cleanup:
   CloseHandle(hProc);
-  return C_REST_OK;
+  return rc;
 }
 
 c_rest_error_t c_rest_timer_get_ms(unsigned long *out_ms) {

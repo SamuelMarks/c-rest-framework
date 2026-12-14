@@ -1,6 +1,1 @@
-if(C_REST_FRAMEWORK_ENABLE_GRAPHQL)
-    add_executable(app_graphql_api main.c)
-    target_link_libraries(app_graphql_api PRIVATE c-rest-framework)
-    c_rest_configure_target(app_graphql_api)
-    c_rest_copy_runtime_dlls(app_graphql_api)
-endif()
+c_rest_add_example(app_graphql_api main.c)

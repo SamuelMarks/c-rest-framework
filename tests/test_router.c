@@ -786,7 +786,6 @@ TEST test_router_null_and_oom_branches(void) {
                                (struct c_rest_openapi_spec *)tr->openapi_spec));
       tr->openapi_spec = (void *)0x1234;
       ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_router_destroy(r_mock));
-      free(r_mock);
 
       /* test router->openapi_spec is NULL */
       ASSERT_EQ(C_REST_OK, c_rest_router_init(&r_mock));
@@ -847,6 +846,46 @@ TEST test_router_dispatch_and_matching(void) {
   ASSERT_NEQ(0, handler_called);
   ASSERT_EQ(C_REST_OK, c_rest_request_cleanup(&req));
   ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
+
+  /* Test path_var rollback on re-dispatch and multi-var OOM in isolated router
+   */
+  {
+    c_rest_router *r_var = NULL;
+    struct c_rest_request vreq;
+    struct c_rest_response vres;
+    memset(&vreq, 0, sizeof(vreq));
+    memset(&vres, 0, sizeof(vres));
+    ASSERT_EQ(C_REST_OK, c_rest_router_init(&r_var));
+    ASSERT_EQ(C_REST_OK,
+              c_rest_router_add(r_var, "GET", "/api/:org/members/:uid",
+                                test_handler, NULL));
+    vreq.method = "GET";
+    vreq.path = "/api/acme/members/42";
+    ASSERT_EQ(C_REST_OK, c_rest_router_dispatch(r_var, &vreq, &vres));
+    ASSERT_NEQ(NULL, vreq.path_vars);
+    /* Re-dispatch without intermediate request_cleanup frees prior path_vars */
+    ASSERT_EQ(C_REST_OK, c_rest_router_dispatch(r_var, &vreq, &vres));
+    ASSERT_EQ(C_REST_OK, c_rest_request_cleanup(&vreq));
+    ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&vres));
+
+    /* Fail 4th malloc (:uid succeeds in 3 mallocs, :org fails on 4th -> rolls
+     * back :uid via free_path_vars_until) */
+    memset(&vreq, 0, sizeof(vreq));
+    memset(&vres, 0, sizeof(vres));
+    vreq.method = "GET";
+    vreq.path = "/api/acme/members/42";
+    g_router_fail_malloc_at = -1;
+    fail_malloc_n(0);
+    g_crf_malloc_hook = fail_malloc_n;
+    g_router_fail_malloc_at = 4;
+    ASSERT_EQ(C_REST_OK, c_rest_router_dispatch(r_var, &vreq, &vres));
+    ASSERT_EQ(404, vres.status_code);
+    g_crf_malloc_hook = NULL;
+    g_router_fail_malloc_at = 0;
+    ASSERT_EQ(NULL, vreq.path_vars);
+    ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&vres));
+    ASSERT_EQ(C_REST_OK, c_rest_router_destroy(r_var));
+  }
 
   /* Test 404 */
   req.path = "/api/unknown";

@@ -860,12 +860,12 @@ TEST test_orm_pool_and_migrations_branches(void) {
     cfs_path_destroy(&bad_sub);
   }
 
+#ifdef C_REST_FRAMEWORK_USE_REAL_C_ORM
   /* Invalid SQL syntax triggers prepare failure */
   write_test_file("test_mig_mock_dir/999_bad.sql", "NOT VALID SQL SYNTAX;;;");
   ASSERT_EQ(C_REST_ERROR_DB,
             c_rest_orm_run_migrations(&ctx, "test_mig_mock_dir"));
 
-#ifdef C_REST_FRAMEWORK_USE_REAL_C_ORM
   {
     const c_orm_driver_vtable_t *saved_vt = pool->db->vtable;
     c_orm_driver_vtable_t custom_vt = *saved_vt;

@@ -302,10 +302,14 @@ c_rest_error_t c_rest_thread_create(c_rest_thread_t *out_thread,
                                     c_rest_thread_fn func, void *arg) {
 #if defined(__unix__) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
   pthread_t thread;
-  struct thread_wrapper_args *args;
+  struct thread_wrapper_args *args = NULL;
+  int create_rc;
+  c_rest_error_t seam_rc = C_REST_ERROR_GENERIC;
 
   if (!out_thread || !func)
     return C_REST_ERROR_GENERIC;
+
+  *out_thread = (c_rest_thread_t)0;
 
   if (C_REST_MALLOC(sizeof(struct thread_wrapper_args), (void **)&(args)) !=
       0) {
@@ -315,7 +319,22 @@ c_rest_error_t c_rest_thread_create(c_rest_thread_t *out_thread,
   args->func = func;
   args->arg = arg;
 
-  pthread_create(&thread, NULL, thread_wrapper, args);
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  seam_rc = crf_seam_socket_check(303, C_REST_ERROR_GENERIC);
+  if (seam_rc != C_REST_OK) {
+    create_rc = -1;
+    goto posix_thread_create_check;
+  }
+#endif
+  create_rc = pthread_create(&thread, NULL, thread_wrapper, args);
+  seam_rc = C_REST_ERROR_GENERIC;
+#ifdef C_REST_TESTING_MALLOC_HOOK
+posix_thread_create_check:
+#endif
+  if (create_rc != 0) {
+    C_REST_FREE((void *)(args));
+    return seam_rc;
+  }
 
   /* In C89, pthread_t is an opaque type, often an int or a pointer.
    * We cast it via ptrdiff_t. This is technically unportable if pthread_t >
@@ -363,16 +382,35 @@ posix_join_check:
 
 c_rest_error_t c_rest_mutex_create(c_rest_mutex_t *out_mutex) {
 #if defined(__unix__) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
-  pthread_mutex_t *m;
+  pthread_mutex_t *m = NULL;
+  int init_rc;
+  c_rest_error_t seam_rc = C_REST_ERROR_GENERIC;
 
   if (!out_mutex)
     return C_REST_ERROR_GENERIC;
+
+  *out_mutex = (c_rest_mutex_t)0;
 
   if (C_REST_MALLOC(sizeof(pthread_mutex_t), (void **)&m) != 0) {
     return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
   }
 
-  pthread_mutex_init(m, NULL);
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  seam_rc = crf_seam_socket_check(304, C_REST_ERROR_GENERIC);
+  if (seam_rc != C_REST_OK) {
+    init_rc = -1;
+    goto posix_mutex_init_check;
+  }
+#endif
+  init_rc = pthread_mutex_init(m, NULL);
+  seam_rc = C_REST_ERROR_GENERIC;
+#ifdef C_REST_TESTING_MALLOC_HOOK
+posix_mutex_init_check:
+#endif
+  if (init_rc != 0) {
+    C_REST_FREE((void *)(m));
+    return seam_rc;
+  }
 
   *out_mutex = (c_rest_mutex_t)m;
   return C_REST_OK;
@@ -423,16 +461,35 @@ c_rest_error_t c_rest_mutex_destroy(c_rest_mutex_t mutex) {
 
 c_rest_error_t c_rest_cond_create(c_rest_cond_t *out_cond) {
 #if defined(__unix__) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
-  pthread_cond_t *cond;
+  pthread_cond_t *cond = NULL;
+  int init_rc;
+  c_rest_error_t seam_rc = C_REST_ERROR_GENERIC;
 
   if (!out_cond)
     return C_REST_ERROR_GENERIC;
+
+  *out_cond = (c_rest_cond_t)0;
 
   if (C_REST_MALLOC(sizeof(pthread_cond_t), (void **)&cond) != 0) {
     return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
   }
 
-  pthread_cond_init(cond, NULL);
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  seam_rc = crf_seam_socket_check(305, C_REST_ERROR_GENERIC);
+  if (seam_rc != C_REST_OK) {
+    init_rc = -1;
+    goto posix_cond_init_check;
+  }
+#endif
+  init_rc = pthread_cond_init(cond, NULL);
+  seam_rc = C_REST_ERROR_GENERIC;
+#ifdef C_REST_TESTING_MALLOC_HOOK
+posix_cond_init_check:
+#endif
+  if (init_rc != 0) {
+    C_REST_FREE((void *)(cond));
+    return seam_rc;
+  }
 
   *out_cond = (c_rest_cond_t)cond;
   return C_REST_OK;

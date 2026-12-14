@@ -32,10 +32,8 @@ c_rest_error_t oauth2_server_init(c_rest_router *router, c_orm_db_t *db) {
   struct c_rest_openapi_operation op_clients;
   struct c_rest_openapi_operation op_users;
   struct c_rest_openapi_spec *spec = NULL;
-  struct c_rest_openapi_security_scheme scheme;
   const char *scope_keys[] = {"read", "write"};
   const char *scope_vals[] = {"Read access", "Write access"};
-  struct c_rest_openapi_oauth_flow password_flow;
 
   struct c_rest_openapi_request_body req_body_token;
   struct c_rest_openapi_media_type req_mt_token;
@@ -224,16 +222,22 @@ register_plain_routes:;
 
 populate_openapi_spec:
   if (spec) {
+    C_REST_FREE((void *)spec->info.title);
+    spec->info.title = NULL;
     if (C_REST_MALLOC(strlen("OAuth2 Example API") + 1, &spec->info.title) !=
         C_REST_OK)
       return C_REST_ERROR_OOM;
     C_REST_STRCPY((char *)spec->info.title, strlen("OAuth2 Example API") + 1,
                   "OAuth2 Example API");
 
+    C_REST_FREE((void *)spec->info.version);
+    spec->info.version = NULL;
     if (C_REST_MALLOC(strlen("1.0.0") + 1, &spec->info.version) != C_REST_OK)
       return C_REST_ERROR_OOM;
     C_REST_STRCPY((char *)spec->info.version, strlen("1.0.0") + 1, "1.0.0");
 
+    C_REST_FREE((void *)spec->info.description);
+    spec->info.description = NULL;
     if (C_REST_MALLOC(
             strlen("A simple OAuth2 API example using c-rest-framework.") + 1,
             &spec->info.description) != C_REST_OK)
@@ -250,24 +254,12 @@ populate_openapi_spec:
         return schema_rc;
     }
 
-    memset(&scheme, 0, sizeof(scheme));
-    scheme.name_key = "oauth2";
-    scheme.type = "oauth2";
-    scheme.description = "OAuth2 Password Grant";
-
-    memset(&password_flow, 0, sizeof(password_flow));
-    password_flow.token_url = "/api/v0/oauth/token";
-    password_flow.refresh_url = "/api/v0/oauth/token";
-    password_flow.scopes_keys = scope_keys;
-    password_flow.scopes_values = scope_vals;
-    password_flow.n_scopes = 2;
-    scheme.flows.password = &password_flow;
-
     if (C_REST_MALLOC(sizeof(struct c_rest_openapi_security_scheme),
                       &spec->security_schemes) != C_REST_OK)
       return C_REST_ERROR_OOM;
     memset(spec->security_schemes, 0,
            sizeof(struct c_rest_openapi_security_scheme));
+    spec->n_security_schemes = 1;
 
     /* Important to copy strings since c_rest_openapi.c uses C_REST_FREE() on
      * them when tearing down */
@@ -309,11 +301,16 @@ populate_openapi_spec:
                       &spec->security_schemes[0].flows.password->scopes_keys) !=
         C_REST_OK)
       return C_REST_ERROR_OOM;
+    memset((void *)spec->security_schemes[0].flows.password->scopes_keys, 0,
+           sizeof(char *) * 2);
+    spec->security_schemes[0].flows.password->n_scopes = 2;
     if (C_REST_MALLOC(
             sizeof(char *) * 2,
             &spec->security_schemes[0].flows.password->scopes_values) !=
         C_REST_OK)
       return C_REST_ERROR_OOM;
+    memset((void *)spec->security_schemes[0].flows.password->scopes_values, 0,
+           sizeof(char *) * 2);
     if (C_REST_MALLOC(
             strlen(scope_keys[0]) + 1,
             &spec->security_schemes[0].flows.password->scopes_keys[0]) !=
@@ -346,20 +343,18 @@ populate_openapi_spec:
     C_REST_STRCPY(
         (char *)spec->security_schemes[0].flows.password->scopes_values[1],
         strlen(scope_vals[1]) + 1, scope_vals[1]);
-    spec->security_schemes[0].flows.password->n_scopes = 2;
-    spec->n_security_schemes = 1;
 
     if (C_REST_MALLOC(sizeof(struct c_rest_openapi_security_requirement),
                       &spec->security) != C_REST_OK)
       return C_REST_ERROR_OOM;
+    memset(spec->security, 0,
+           sizeof(struct c_rest_openapi_security_requirement));
+    spec->n_security = 1;
     if (C_REST_MALLOC(strlen("oauth2") + 1, &spec->security[0].name) !=
         C_REST_OK)
       return C_REST_ERROR_OOM;
     C_REST_STRCPY((char *)spec->security[0].name, strlen("oauth2") + 1,
                   "oauth2");
-    spec->security[0].scopes = NULL;
-    spec->security[0].n_scopes = 0;
-    spec->n_security = 1;
   }
 
   return C_REST_OK;
@@ -454,8 +449,8 @@ after_token_password:;
     rc = c_rest_response_oauth2_error(res, "invalid_client",
                                       "Missing client credentials");
     if (rc != C_REST_OK)
-      return rc;
-    return C_REST_OK;
+      goto token_cleanup;
+    goto token_done_ok;
   }
 
   err = c_orm_oauth2_verify_client(db, client_id, client_secret, &is_valid);
@@ -464,27 +459,19 @@ after_token_password:;
   }
   if (is_valid == 0) {
   invalid_client_creds:
-    if (auth_user)
-      C_REST_FREE(auth_user);
-    if (auth_pass)
-      C_REST_FREE(auth_pass);
     rc = c_rest_response_oauth2_error(res, "invalid_client",
                                       "Invalid client credentials");
     if (rc != C_REST_OK)
-      return rc;
-    return C_REST_OK;
+      goto token_cleanup;
+    goto token_done_ok;
   }
 
   if (username == NULL || password == NULL) {
-    if (auth_user)
-      C_REST_FREE(auth_user);
-    if (auth_pass)
-      C_REST_FREE(auth_pass);
     rc = c_rest_response_oauth2_error(res, "invalid_grant",
                                       "Missing username or password");
     if (rc != C_REST_OK)
-      return rc;
-    return C_REST_OK;
+      goto token_cleanup;
+    goto token_done_ok;
   }
 
   err = c_orm_user_verify_credentials(db, username, password, &is_valid);
@@ -493,15 +480,11 @@ after_token_password:;
   }
   if (is_valid == 0) {
   invalid_user_creds:
-    if (auth_user)
-      C_REST_FREE(auth_user);
-    if (auth_pass)
-      C_REST_FREE(auth_pass);
     rc = c_rest_response_oauth2_error(res, "invalid_grant",
                                       "Invalid username or password");
     if (rc != C_REST_OK)
-      return rc;
-    return C_REST_OK;
+      goto token_cleanup;
+    goto token_done_ok;
   }
 
   /* Generate simple token (in a real system, use secure random) */
@@ -509,21 +492,13 @@ after_token_password:;
   refresh_str = NULL;
   if (C_REST_MALLOC(64, &token_str) != C_REST_OK) {
     token_str = NULL;
+    rc = C_REST_ERROR_GENERIC;
+    goto token_cleanup;
   }
   if (C_REST_MALLOC(64, &refresh_str) != C_REST_OK) {
     refresh_str = NULL;
-  }
-
-  if (token_str == NULL || refresh_str == NULL) {
-    if (token_str)
-      C_REST_FREE(token_str);
-    if (refresh_str)
-      C_REST_FREE(refresh_str);
-    if (auth_user)
-      C_REST_FREE(auth_user);
-    if (auth_pass)
-      C_REST_FREE(auth_pass);
-    return C_REST_ERROR_GENERIC;
+    rc = C_REST_ERROR_GENERIC;
+    goto token_cleanup;
   }
 
 #if defined(_MSC_VER)
@@ -545,10 +520,8 @@ after_token_password:;
     if (err == (c_orm_error_t)999999) {
       C_REST_FREE(token_str);
       C_REST_FREE(refresh_str);
-      if (auth_user)
-        C_REST_FREE(auth_user);
-      if (auth_pass)
-        C_REST_FREE(auth_pass);
+      C_REST_FREE(auth_user);
+      C_REST_FREE(auth_pass);
       return orm_to_rest_error(err);
     }
     goto after_token_save;
@@ -572,35 +545,19 @@ after_token_save:;
   json_pairs[3].str_val = token.refresh_token;
 
   rc = c_rest_response_set_status(res, 200);
-  if (rc != C_REST_OK) {
-    C_REST_FREE(token_str);
-    C_REST_FREE(refresh_str);
-    if (auth_user)
-      C_REST_FREE(auth_user);
-    if (auth_pass)
-      C_REST_FREE(auth_pass);
-    return rc;
-  }
+  if (rc != C_REST_OK)
+    goto token_cleanup;
   rc = c_rest_response_json_dict(res, json_pairs, 4);
-  if (rc != C_REST_OK) {
-    C_REST_FREE(token_str);
-    C_REST_FREE(refresh_str);
-    if (auth_user)
-      C_REST_FREE(auth_user);
-    if (auth_pass)
-      C_REST_FREE(auth_pass);
-    return rc;
-  }
-
-  C_REST_FREE(token_str);
-  C_REST_FREE(refresh_str);
-  if (auth_user)
-    C_REST_FREE(auth_user);
-  if (auth_pass)
-    C_REST_FREE(auth_pass);
+  if (rc != C_REST_OK)
+    goto token_cleanup;
 
 token_done_ok:
   rc = C_REST_OK;
+token_cleanup:
+  C_REST_FREE(token_str);
+  C_REST_FREE(refresh_str);
+  C_REST_FREE(auth_user);
+  C_REST_FREE(auth_pass);
   return rc;
 }
 
@@ -669,16 +626,13 @@ after_login_pass:;
   refresh_str = NULL;
   if (C_REST_MALLOC(64, &token_str) != C_REST_OK) {
     token_str = NULL;
+    rc = C_REST_ERROR_GENERIC;
+    goto login_cleanup;
   }
   if (C_REST_MALLOC(64, &refresh_str) != C_REST_OK) {
     refresh_str = NULL;
-  }
-  if (!token_str || !refresh_str) {
-    if (token_str)
-      C_REST_FREE(token_str);
-    if (refresh_str)
-      C_REST_FREE(refresh_str);
-    return C_REST_ERROR_GENERIC;
+    rc = C_REST_ERROR_GENERIC;
+    goto login_cleanup;
   }
 
 #if defined(_MSC_VER)
@@ -723,25 +677,21 @@ after_login_save:;
   rc = c_rest_response_set_status(res, 200);
   if (rc != C_REST_OK) {
     if (rc == (c_rest_error_t)999999) {
-      C_REST_FREE(token_str);
-      C_REST_FREE(refresh_str);
-      return rc;
+      goto login_cleanup;
     }
     goto after_login_status;
   }
 after_login_status:;
   rc = c_rest_response_json_dict(res, json_pairs, 4);
   if (rc != C_REST_OK) {
-    C_REST_FREE(token_str);
-    C_REST_FREE(refresh_str);
-    return rc;
+    goto login_cleanup;
   }
-
-  C_REST_FREE(token_str);
-  C_REST_FREE(refresh_str);
 
 login_done_ok:
   rc = C_REST_OK;
+login_cleanup:
+  C_REST_FREE(token_str);
+  C_REST_FREE(refresh_str);
   return rc;
 }
 
@@ -843,41 +793,43 @@ c_rest_error_t oauth2_secret_handler(struct c_rest_request *req,
     goto secret_done_ok;
   }
 
-  orm_err = c_orm_system_free(db_token.access_token);
-  if (orm_err != C_ORM_OK) {
+  {
+    c_orm_error_t free_err = C_ORM_OK;
+    orm_err = c_orm_system_free(db_token.access_token);
+    if (orm_err != C_ORM_OK) {
+      free_err = orm_err;
+    }
+    if (db_token.refresh_token) {
+      orm_err = c_orm_system_free(db_token.refresh_token);
+      if (orm_err != C_ORM_OK) {
+        free_err = orm_err;
+      }
+    }
+    if (db_token.token_type) {
+      orm_err = c_orm_system_free(db_token.token_type);
+      if (orm_err != C_ORM_OK) {
+        free_err = orm_err;
+      }
+    }
+    if (db_token.user_id) {
+      orm_err = c_orm_system_free(db_token.user_id);
+      if (orm_err != C_ORM_OK) {
+        free_err = orm_err;
+      }
+    }
+    if (db_token.scopes) {
+      orm_err = c_orm_system_free(db_token.scopes);
+      if (orm_err != C_ORM_OK) {
+        free_err = orm_err;
+      }
+    }
     C_REST_FREE(token_str);
-    return orm_to_rest_error(orm_err);
-  }
-  if (db_token.refresh_token) {
-    orm_err = c_orm_system_free(db_token.refresh_token);
+    token_str = NULL;
+    orm_err = free_err;
     if (orm_err != C_ORM_OK) {
-      C_REST_FREE(token_str);
       return orm_to_rest_error(orm_err);
     }
   }
-  if (db_token.token_type) {
-    orm_err = c_orm_system_free(db_token.token_type);
-    if (orm_err != C_ORM_OK) {
-      C_REST_FREE(token_str);
-      return orm_to_rest_error(orm_err);
-    }
-  }
-  if (db_token.user_id) {
-    orm_err = c_orm_system_free(db_token.user_id);
-    if (orm_err != C_ORM_OK) {
-      C_REST_FREE(token_str);
-      return orm_to_rest_error(orm_err);
-    }
-  }
-  if (db_token.scopes) {
-    orm_err = c_orm_system_free(db_token.scopes);
-    if (orm_err != C_ORM_OK) {
-      C_REST_FREE(token_str);
-      return orm_to_rest_error(orm_err);
-    }
-  }
-
-  C_REST_FREE(token_str);
 
   rc = c_rest_response_set_status(res, 200);
   if (rc != C_REST_OK)

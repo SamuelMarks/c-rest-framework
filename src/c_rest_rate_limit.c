@@ -163,8 +163,10 @@ check_tokens:
 }
 
 c_rest_error_t c_rest_rate_limiter_destroy(c_rest_rate_limiter *limiter) {
-  c_rest_error_t rc;
-  c_rest_error_t unlock_rc;
+  c_rest_error_t err_rc = C_REST_OK;
+  c_rest_error_t rc = C_REST_OK;
+  int locked = 0;
+
   if (!limiter) {
     return C_REST_ERROR_GENERIC;
   }
@@ -173,26 +175,37 @@ c_rest_error_t c_rest_rate_limiter_destroy(c_rest_rate_limiter *limiter) {
   }
 
   rc = c_rest_mutex_lock(limiter->mutex);
-  if (rc != C_REST_OK)
-    return rc;
+  if (rc != C_REST_OK) {
+    err_rc = rc;
+    goto rl_destroy_map;
+  }
+  locked = 1;
 
+rl_destroy_map:
   rc = c_rest_hashmap_destroy(&limiter->buckets,
                               c_rest_rate_limiter_bucket_free);
   if (rc != C_REST_OK) {
-    unlock_rc = c_rest_mutex_unlock(limiter->mutex);
-    if (unlock_rc != C_REST_OK)
-      return unlock_rc;
-    return rc;
+    err_rc = rc;
+    goto rl_unlock;
   }
 
-  rc = c_rest_mutex_unlock(limiter->mutex);
-  if (rc != C_REST_OK)
-    return rc;
+rl_unlock:
+  if (locked) {
+    rc = c_rest_mutex_unlock(limiter->mutex);
+    if (rc != C_REST_OK) {
+      err_rc = rc;
+      goto rl_destroy_mutex;
+    }
+  }
 
-  rc = c_rest_mutex_destroy(limiter->mutex);
-  if (rc != C_REST_OK)
-    return rc;
-
+rl_destroy_mutex:
   limiter->initialized = 0;
-  return C_REST_OK;
+  rc = c_rest_mutex_destroy(limiter->mutex);
+  if (rc != C_REST_OK) {
+    return rc;
+  }
+  if (err_rc != C_REST_OK) {
+    return err_rc;
+  }
+  return rc;
 }

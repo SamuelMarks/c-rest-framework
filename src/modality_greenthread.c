@@ -65,8 +65,40 @@ static NO_DISCARD c_rest_error_t greenthread_init(struct c_rest_context *ctx) {
 }
 
 static NO_DISCARD c_rest_error_t
+gt_drain_ring(struct c_rest_context *ctx, struct greenthread_state *state) {
+  c_rest_error_t err_rc = C_REST_OK;
+  c_rest_error_t rc = C_REST_OK;
+  while (state->active_tasks > 0) {
+    c_rest_socket_t task_sock = state->ready_ring[state->ring_head];
+    state->ring_head = (state->ring_head + 1) % C_REST_GREENTHREAD_RING_CAP;
+    state->active_tasks--;
+#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
+    if (ctx->cm_env) {
+      rc = cm_socket_close(ctx->cm_env, task_sock);
+    } else {
+      rc = c_rest_socket_close(task_sock);
+    }
+#else
+    (void)ctx;
+    rc = c_rest_socket_close(task_sock);
+#endif
+    if (rc != C_REST_OK) {
+      err_rc = rc;
+      goto gt_drain_next;
+    }
+  gt_drain_next:;
+  }
+  state->ring_head = 0;
+  state->ring_tail = 0;
+  if (err_rc != C_REST_OK)
+    return err_rc;
+  return rc;
+}
+
+static NO_DISCARD c_rest_error_t
 greenthread_destroy(struct c_rest_context *ctx) {
-  c_rest_error_t rc;
+  c_rest_error_t err_rc = C_REST_OK;
+  c_rest_error_t rc = C_REST_OK;
   struct greenthread_state *state;
 
   if (!ctx || !ctx->internal_state)
@@ -74,25 +106,40 @@ greenthread_destroy(struct c_rest_context *ctx) {
 
   state = (struct greenthread_state *)ctx->internal_state;
 
-  if (state->server_sock != C_REST_INVALID_SOCKET) {
-#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
-    if (ctx->cm_env) {
-      rc = cm_socket_close(ctx->cm_env, state->server_sock);
-      if (rc != C_REST_OK)
-        return rc;
-    } else {
-      rc = c_rest_socket_close(state->server_sock);
-      if (rc != C_REST_OK)
-        return rc;
-    }
-#else
-    rc = c_rest_socket_close(state->server_sock);
-    if (rc != C_REST_OK)
-      return rc;
-#endif
-    state->server_sock = C_REST_INVALID_SOCKET;
+  rc = gt_drain_ring(ctx, state);
+  if (rc != C_REST_OK) {
+    err_rc = rc;
+    goto gt_destroy_server_sock;
   }
 
+gt_destroy_server_sock:
+  if (state->server_sock != C_REST_INVALID_SOCKET) {
+    c_rest_socket_t sock_to_close = state->server_sock;
+    state->server_sock = C_REST_INVALID_SOCKET;
+#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
+    if (ctx->cm_env) {
+      rc = cm_socket_close(ctx->cm_env, sock_to_close);
+      if (rc != C_REST_OK) {
+        err_rc = rc;
+        goto gt_destroy_free;
+      }
+    } else {
+      rc = c_rest_socket_close(sock_to_close);
+      if (rc != C_REST_OK) {
+        err_rc = rc;
+        goto gt_destroy_free;
+      }
+    }
+#else
+    rc = c_rest_socket_close(sock_to_close);
+    if (rc != C_REST_OK) {
+      err_rc = rc;
+      goto gt_destroy_free;
+    }
+#endif
+  }
+
+gt_destroy_free:
   ctx->allocator.free_cb(state);
   ctx->internal_state = NULL;
 
@@ -101,11 +148,14 @@ greenthread_destroy(struct c_rest_context *ctx) {
     if (rc != C_REST_OK)
       return rc;
   }
-  return C_REST_OK;
+  if (err_rc != C_REST_OK)
+    return err_rc;
+  return rc;
 }
 
 static NO_DISCARD c_rest_error_t greenthread_run(struct c_rest_context *ctx) {
-  c_rest_error_t rc;
+  c_rest_error_t err_rc = C_REST_OK;
+  c_rest_error_t rc = C_REST_OK;
   struct greenthread_state *state;
   if (!ctx || !ctx->internal_state)
     return C_REST_ERROR_INVALID_ARG;
@@ -118,8 +168,10 @@ static NO_DISCARD c_rest_error_t greenthread_run(struct c_rest_context *ctx) {
 
   if (ctx->logger.log_cb) {
     rc = ctx->logger.log_cb("GREENTHREAD modality run started");
-    if (rc != C_REST_OK)
-      return rc;
+    if (rc != C_REST_OK) {
+      err_rc = rc;
+      goto gt_run_cleanup;
+    }
   }
 
   if (state->server_sock == C_REST_INVALID_SOCKET &&
@@ -128,54 +180,62 @@ static NO_DISCARD c_rest_error_t greenthread_run(struct c_rest_context *ctx) {
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
     if (ctx->cm_env) {
       rc = cm_socket_create(ctx->cm_env, &state->server_sock);
-      if (rc != C_REST_OK)
-        return rc;
+      if (rc != C_REST_OK) {
+        err_rc = rc;
+        goto gt_run_cleanup;
+      }
       rc = cm_socket_bind(ctx->cm_env, state->server_sock, addr,
                           ctx->listen_port);
       if (rc != C_REST_OK) {
         c_rest_socket_t sock_to_close = state->server_sock;
-        c_rest_error_t cl_rc;
         state->server_sock = C_REST_INVALID_SOCKET;
-        cl_rc = cm_socket_close(ctx->cm_env, sock_to_close);
-        if (cl_rc != C_REST_OK)
-          return cl_rc;
-        return rc;
+        err_rc = cm_socket_close(ctx->cm_env, sock_to_close);
+        if (err_rc != C_REST_OK) {
+          goto gt_run_cleanup;
+        }
+        err_rc = rc;
+        goto gt_run_cleanup;
       }
       rc = cm_socket_listen(ctx->cm_env, state->server_sock, 128);
       if (rc != C_REST_OK) {
         c_rest_socket_t sock_to_close = state->server_sock;
-        c_rest_error_t cl_rc;
         state->server_sock = C_REST_INVALID_SOCKET;
-        cl_rc = cm_socket_close(ctx->cm_env, sock_to_close);
-        if (cl_rc != C_REST_OK)
-          return cl_rc;
-        return rc;
+        err_rc = cm_socket_close(ctx->cm_env, sock_to_close);
+        if (err_rc != C_REST_OK) {
+          goto gt_run_cleanup;
+        }
+        err_rc = rc;
+        goto gt_run_cleanup;
       }
     } else
 #endif
     {
       rc = c_rest_socket_create(&state->server_sock);
-      if (rc != C_REST_OK)
-        return rc;
+      if (rc != C_REST_OK) {
+        err_rc = rc;
+        goto gt_run_cleanup;
+      }
       rc = c_rest_socket_bind(state->server_sock, addr, ctx->listen_port);
       if (rc != C_REST_OK) {
         c_rest_socket_t sock_to_close = state->server_sock;
-        c_rest_error_t cl_rc;
         state->server_sock = C_REST_INVALID_SOCKET;
-        cl_rc = c_rest_socket_close(sock_to_close);
-        if (cl_rc != C_REST_OK)
-          return cl_rc;
-        return rc;
+        err_rc = c_rest_socket_close(sock_to_close);
+        if (err_rc != C_REST_OK) {
+          goto gt_run_cleanup;
+        }
+        err_rc = rc;
+        goto gt_run_cleanup;
       }
       rc = c_rest_socket_listen(state->server_sock, 128);
       if (rc != C_REST_OK) {
         c_rest_socket_t sock_to_close = state->server_sock;
-        c_rest_error_t cl_rc;
         state->server_sock = C_REST_INVALID_SOCKET;
-        cl_rc = c_rest_socket_close(sock_to_close);
-        if (cl_rc != C_REST_OK)
-          return cl_rc;
-        return rc;
+        err_rc = c_rest_socket_close(sock_to_close);
+        if (err_rc != C_REST_OK) {
+          goto gt_run_cleanup;
+        }
+        err_rc = rc;
+        goto gt_run_cleanup;
       }
     }
   }
@@ -203,28 +263,30 @@ static NO_DISCARD c_rest_error_t greenthread_run(struct c_rest_context *ctx) {
 
       while (state->active_tasks > 0) {
         c_rest_socket_t task_sock = state->ready_ring[state->ring_head];
-        c_rest_error_t h_rc;
-        c_rest_error_t cl_rc;
         state->ring_head = (state->ring_head + 1) % C_REST_GREENTHREAD_RING_CAP;
         state->active_tasks--;
-        h_rc = c_rest_handle_connection(ctx, task_sock);
-        if (h_rc != C_REST_OK) {
+        rc = c_rest_handle_connection(ctx, task_sock);
+        if (rc != C_REST_OK) {
+          err_rc = rc;
           goto gt_close_task;
         }
       gt_close_task:;
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
         if (ctx->cm_env) {
-          cl_rc = cm_socket_close(ctx->cm_env, task_sock);
+          rc = cm_socket_close(ctx->cm_env, task_sock);
         } else {
-          cl_rc = c_rest_socket_close(task_sock);
+          rc = c_rest_socket_close(task_sock);
         }
 #else
-        cl_rc = c_rest_socket_close(task_sock);
+        rc = c_rest_socket_close(task_sock);
 #endif
-        if (cl_rc != C_REST_OK)
-          return cl_rc;
-        if (h_rc != C_REST_OK)
-          return h_rc;
+        if (rc != C_REST_OK) {
+          err_rc = rc;
+          goto gt_run_cleanup;
+        }
+        if (err_rc != C_REST_OK) {
+          goto gt_run_cleanup;
+        }
       }
     }
   }
@@ -238,6 +300,10 @@ greenthread_loop_done:
       return rc;
   }
   return C_REST_OK;
+
+gt_run_cleanup:
+  state->is_running = 0;
+  return err_rc;
 }
 
 static NO_DISCARD c_rest_error_t greenthread_stop(struct c_rest_context *ctx) {
@@ -248,22 +314,23 @@ static NO_DISCARD c_rest_error_t greenthread_stop(struct c_rest_context *ctx) {
   state = (struct greenthread_state *)ctx->internal_state;
   state->is_running = 0;
   if (state->server_sock != C_REST_INVALID_SOCKET) {
+    c_rest_socket_t sock_to_close = state->server_sock;
+    state->server_sock = C_REST_INVALID_SOCKET;
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
     if (ctx->cm_env) {
-      rc = cm_socket_close(ctx->cm_env, state->server_sock);
+      rc = cm_socket_close(ctx->cm_env, sock_to_close);
       if (rc != C_REST_OK)
         return rc;
     } else {
-      rc = c_rest_socket_close(state->server_sock);
+      rc = c_rest_socket_close(sock_to_close);
       if (rc != C_REST_OK)
         return rc;
     }
 #else
-    rc = c_rest_socket_close(state->server_sock);
+    rc = c_rest_socket_close(sock_to_close);
     if (rc != C_REST_OK)
       return rc;
 #endif
-    state->server_sock = C_REST_INVALID_SOCKET;
   }
   if (ctx->logger.log_cb) {
     rc = ctx->logger.log_cb("GREENTHREAD modality stopped");

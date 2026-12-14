@@ -29,45 +29,57 @@ c_rest_error_t oauth2_client_init(const char *token_url, const char *client_id,
     return C_REST_ERROR_GENERIC;
   }
 
-  g_token_url = NULL;
-  g_client_id = NULL;
-  g_client_secret = NULL;
+  rc = oauth2_client_cleanup();
+  if (rc != C_REST_OK) {
+    return rc;
+  }
+
   if (C_REST_MALLOC(strlen(token_url) + 1, &g_token_url) != C_REST_OK) {
     g_token_url = NULL;
+    rc = C_REST_ERROR_GENERIC;
+    goto init_cleanup;
   }
-  if (C_REST_MALLOC(strlen(client_id) + 1, &g_client_id) != C_REST_OK) {
-    g_client_id = NULL;
-  }
-  if (C_REST_MALLOC(strlen(client_secret) + 1, &g_client_secret) != C_REST_OK) {
-    g_client_secret = NULL;
-  }
-
-  if (!g_token_url || !g_client_id || !g_client_secret) {
-    rc = oauth2_client_cleanup();
-    if (rc != C_REST_OK)
-      return rc;
-    return C_REST_ERROR_GENERIC;
-  }
-
 #if defined(_MSC_VER)
   strcpy_s(g_token_url, strlen(token_url) + 1, token_url);
-  strcpy_s(g_client_id, strlen(client_id) + 1, client_id);
-  strcpy_s(g_client_secret, strlen(client_secret) + 1, client_secret);
 #else
   strcpy(g_token_url, token_url);
+#endif
+
+  if (C_REST_MALLOC(strlen(client_id) + 1, &g_client_id) != C_REST_OK) {
+    g_client_id = NULL;
+    rc = C_REST_ERROR_GENERIC;
+    goto init_cleanup;
+  }
+#if defined(_MSC_VER)
+  strcpy_s(g_client_id, strlen(client_id) + 1, client_id);
+#else
   strcpy(g_client_id, client_id);
+#endif
+
+  if (C_REST_MALLOC(strlen(client_secret) + 1, &g_client_secret) != C_REST_OK) {
+    g_client_secret = NULL;
+    rc = C_REST_ERROR_GENERIC;
+    goto init_cleanup;
+  }
+#if defined(_MSC_VER)
+  strcpy_s(g_client_secret, strlen(client_secret) + 1, client_secret);
+#else
   strcpy(g_client_secret, client_secret);
 #endif
 
   rc = c_rest_client_init(&g_client_ctx);
   if (rc != C_REST_OK) {
-    c_rest_error_t clean_rc = oauth2_client_cleanup();
-    if (clean_rc != C_REST_OK)
-      return clean_rc;
-    return rc;
+    goto init_cleanup;
   }
 
   return C_REST_OK;
+
+init_cleanup: {
+  c_rest_error_t clean_rc = oauth2_client_cleanup();
+  if (clean_rc != C_REST_OK)
+    return clean_rc;
+}
+  return rc;
 }
 
 c_rest_error_t oauth2_client_password_grant(const char *username,
@@ -89,6 +101,8 @@ c_rest_error_t oauth2_client_password_grant(const char *username,
       out_expires_in == NULL) {
     return C_REST_ERROR_GENERIC;
   }
+  *out_access_token = NULL;
+  *out_expires_in = 0;
   if (g_client_ctx == NULL) {
     return C_REST_ERROR_GENERIC;
   }
@@ -118,61 +132,42 @@ c_rest_error_t oauth2_client_password_grant(const char *username,
   err = c_rest_client_post_form_sync(g_client_ctx, g_token_url, headers, 1,
                                      fields, 5, &res);
   if (err != C_REST_OK) {
-    C_REST_FREE(auth_header);
-    if (res) {
-      free_rc = c_rest_client_response_free(res);
-      if (free_rc != C_REST_OK)
-        return free_rc;
-    }
-    return err;
+    goto grant_cleanup;
   }
   C_REST_FREE(auth_header);
+  auth_header = NULL;
   if (res == NULL) {
     return C_REST_ERROR_GENERIC;
   }
 
   if (res->status_code != 200) {
-    free_rc = c_rest_client_response_free(res);
-    if (free_rc != C_REST_OK)
-      return free_rc;
-    return C_REST_ERROR_GENERIC;
+    err = C_REST_ERROR_GENERIC;
+    goto grant_cleanup;
   }
 
   err = c_rest_client_response_parse_json(res, (void **)&json_val);
   if (err != C_REST_OK) {
-    free_rc = c_rest_client_response_free(res);
-    if (free_rc != C_REST_OK)
-      return free_rc;
-    return err;
+    goto grant_cleanup;
   }
 
   json_obj = json_value_get_object(json_val);
   if (json_obj == NULL) {
-    json_value_free(json_val);
-    free_rc = c_rest_client_response_free(res);
-    if (free_rc != C_REST_OK)
-      return free_rc;
-    return C_REST_ERROR_GENERIC;
+    err = C_REST_ERROR_GENERIC;
+    goto grant_cleanup;
   }
 
   access_token = json_object_get_string(json_obj, "access_token");
   expires_in = (int)json_object_get_number(json_obj, "expires_in");
 
   if (access_token == NULL) {
-    json_value_free(json_val);
-    free_rc = c_rest_client_response_free(res);
-    if (free_rc != C_REST_OK)
-      return free_rc;
-    return C_REST_ERROR_GENERIC;
+    err = C_REST_ERROR_GENERIC;
+    goto grant_cleanup;
   }
 
-  *out_access_token = NULL;
   if (C_REST_MALLOC(strlen(access_token) + 1, out_access_token) != C_REST_OK) {
-    json_value_free(json_val);
-    free_rc = c_rest_client_response_free(res);
-    if (free_rc != C_REST_OK)
-      return free_rc;
-    return C_REST_ERROR_GENERIC;
+    *out_access_token = NULL;
+    err = C_REST_ERROR_GENERIC;
+    goto grant_cleanup;
   }
 
 #if defined(_MSC_VER)
@@ -182,13 +177,25 @@ c_rest_error_t oauth2_client_password_grant(const char *username,
 #endif
 
   *out_expires_in = expires_in;
+  err = C_REST_OK;
 
-  json_value_free(json_val);
-  free_rc = c_rest_client_response_free(res);
-  if (free_rc != C_REST_OK)
-    return free_rc;
-
-  return C_REST_OK;
+grant_cleanup:
+  C_REST_FREE(auth_header);
+  if (json_val) {
+    json_value_free(json_val);
+  }
+  if (res) {
+    free_rc = c_rest_client_response_free(res);
+    if (free_rc != C_REST_OK) {
+      err = free_rc;
+    }
+  }
+  if (err != C_REST_OK && *out_access_token != NULL) {
+    C_REST_FREE(*out_access_token);
+    *out_access_token = NULL;
+    *out_expires_in = 0;
+  }
+  return err;
 }
 
 c_rest_error_t oauth2_client_cleanup(void) {
@@ -205,10 +212,12 @@ c_rest_error_t oauth2_client_cleanup(void) {
     g_client_secret = NULL;
   }
   if (g_client_ctx) {
-    c_rest_error_t destroy_rc = c_rest_client_destroy(g_client_ctx);
+    c_rest_client_context *ctx_to_destroy = g_client_ctx;
+    c_rest_error_t destroy_rc;
+    g_client_ctx = NULL;
+    destroy_rc = c_rest_client_destroy(ctx_to_destroy);
     if (destroy_rc != C_REST_OK)
       return destroy_rc;
-    g_client_ctx = NULL;
   }
   return C_REST_OK;
 }

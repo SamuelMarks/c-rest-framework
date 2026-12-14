@@ -94,17 +94,21 @@ static NO_DISCARD c_rest_error_t create_node(
 
   if (len > 0 && node->segment[0] == ':') {
     node->is_var = 1;
-    if (C_REST_MALLOC(len, &node->var_name) == C_REST_OK) {
-#if defined(_MSC_VER)
-      strcpy_s(node->var_name, len, node->segment + 1);
-#else
-      strcpy(node->var_name, node->segment + 1);
-#endif
+    if (C_REST_MALLOC(len, &node->var_name) != C_REST_OK) {
+      C_REST_FREE((void *)(node->segment));
+      C_REST_FREE((void *)(node));
+      return C_REST_ERROR_OOM;
     }
+#if defined(_MSC_VER)
+    strcpy_s(node->var_name, len, node->segment + 1);
+#else
+    strcpy(node->var_name, node->segment + 1);
+#endif
   } else if (len > 0 && node->segment[0] == '*') {
     node->is_wildcard = 1;
   }
 
+  node->parent = NULL;
   node->children = NULL;
   node->next = NULL;
   node->handlers = NULL;
@@ -208,14 +212,16 @@ c_rest_error_t c_rest_router_destroy(c_rest_router *router) {
     m = next_m;
   }
 
+  rc = C_REST_OK;
   if (router->openapi_spec) {
     rc = c_rest_openapi_spec_destroy(router->openapi_spec);
     if (rc != C_REST_OK)
-      return rc;
+      goto router_destroy_free;
   }
 
+router_destroy_free:
   C_REST_FREE((void *)(router));
-  return C_REST_OK;
+  return rc;
 }
 
 static NO_DISCARD c_rest_error_t
@@ -715,6 +721,19 @@ c_rest_error_t c_rest_router_use_post(c_rest_router *router,
   return C_REST_OK;
 }
 
+static void free_path_vars_until(struct c_rest_path_var **head_ptr,
+                                 struct c_rest_path_var *stop_at) {
+  struct c_rest_path_var *pv = *head_ptr;
+  while (pv != stop_at) {
+    struct c_rest_path_var *next_pv = pv->next;
+    C_REST_FREE((void *)(pv->name));
+    C_REST_FREE((void *)(pv->value));
+    C_REST_FREE((void *)(pv));
+    pv = next_pv;
+  }
+  *head_ptr = stop_at;
+}
+
 static NO_DISCARD c_rest_error_t
 match_route(struct c_rest_route_node *node, const char *path,
             struct c_rest_request *req, struct c_rest_route_node **out_node) {
@@ -748,36 +767,61 @@ match_route(struct c_rest_route_node *node, const char *path,
 
     if (child->is_var || (strlen(child->segment) == len &&
                           strncmp(child->segment, path, len) == 0)) {
+      struct c_rest_path_var *saved_vars = req->path_vars;
       res = match_route(child, next_slash ? next_slash + 1 : "", req, &matched);
       if (res != C_REST_OK) {
+        if (res == C_REST_ERROR_OOM) {
+          *out_node = NULL;
+          return res;
+        }
         goto next_child;
       }
       if (child->is_var) {
         struct c_rest_path_var *var = NULL;
-        if (C_REST_MALLOC(sizeof(struct c_rest_path_var), &var) == C_REST_OK) {
-          var->name = NULL;
-          if (C_REST_MALLOC(strlen(child->var_name) + 1, &var->name) ==
-              C_REST_OK) {
-#if defined(_MSC_VER)
-            strcpy_s(var->name, strlen(child->var_name) + 1, child->var_name);
-#else
-            strcpy(var->name, child->var_name);
-#endif
-          }
-
-          var->value = NULL;
-          if (C_REST_MALLOC(len + 1, &var->value) == C_REST_OK) {
-#if defined(_MSC_VER)
-            /* CDD_SAFE_CRT */ memcpy_s(var->value, len, path, len);
-#else
-            memcpy(var->value, path, len);
-#endif
-            var->value[len] = '\0';
-          }
-
-          var->next = req->path_vars;
-          req->path_vars = var;
+        if (C_REST_MALLOC(sizeof(struct c_rest_path_var), &var) != C_REST_OK) {
+          var = NULL;
+          goto match_var_oom;
         }
+        var->name = NULL;
+        var->value = NULL;
+        var->next = NULL;
+
+        if (C_REST_MALLOC(strlen(child->var_name) + 1, &var->name) !=
+            C_REST_OK) {
+          var->name = NULL;
+          goto match_var_oom;
+        }
+#if defined(_MSC_VER)
+        strcpy_s(var->name, strlen(child->var_name) + 1, child->var_name);
+#else
+        strcpy(var->name, child->var_name);
+#endif
+
+        if (C_REST_MALLOC(len + 1, &var->value) != C_REST_OK) {
+          var->value = NULL;
+          goto match_var_oom;
+        }
+#if defined(_MSC_VER)
+        /* CDD_SAFE_CRT */ memcpy_s(var->value, len, path, len);
+#else
+        memcpy(var->value, path, len);
+#endif
+        var->value[len] = '\0';
+
+        var->next = req->path_vars;
+        req->path_vars = var;
+        *out_node = matched;
+        return C_REST_OK;
+
+      match_var_oom:
+        if (var) {
+          C_REST_FREE((void *)(var->name));
+          C_REST_FREE((void *)(var->value));
+          C_REST_FREE((void *)(var));
+        }
+        free_path_vars_until(&req->path_vars, saved_vars);
+        *out_node = NULL;
+        return C_REST_ERROR_OOM;
       }
       *out_node = matched;
       return C_REST_OK;
@@ -803,7 +847,7 @@ c_rest_error_t c_rest_router_dispatch(c_rest_router *router,
   if (!router || !req || !res)
     return C_REST_ERROR_GENERIC;
 
-  req->path_vars = NULL;
+  free_path_vars_until(&req->path_vars, NULL);
 
   /* 1. Execute middleware chain */
   m = router->middlewares;

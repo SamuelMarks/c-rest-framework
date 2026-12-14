@@ -16,7 +16,7 @@
 #if !defined(_SYNCHAPI_H_) && !defined(_INC_SYNCHAPI)
 __declspec(dllimport) void __stdcall Sleep(unsigned long dwMilliseconds);
 #endif
-#else
+#elif !defined(CDD_DOS) && !defined(__MSDOS__) && !defined(__DOS__)
 #include <sys/select.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -28,6 +28,8 @@ static int g_sse_delay_ms = 1000;
 static c_rest_error_t sleep_ms(int milliseconds) {
 #if defined(_WIN32)
   Sleep((unsigned long)milliseconds);
+#elif defined(CDD_DOS) || defined(__MSDOS__) || defined(__DOS__)
+  (void)milliseconds;
 #else
   {
     struct timeval tv;
@@ -102,6 +104,7 @@ static void sig_handler(int sig) {
 }
 
 int main(void) {
+  int exit_code = 1;
   struct c_rest_context *ctx = NULL;
   c_rest_router *router = NULL;
   c_rest_error_t res;
@@ -122,20 +125,14 @@ int main(void) {
   res = c_rest_router_init(&router);
   if (res != 0) {
     printf("Failed to init router\n");
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
+    goto cleanup;
   }
 
   /* 3. Add SSE Route */
   res = c_rest_router_add_sse(router, "/events", my_sse_handler, NULL);
   if (res != 0) {
     printf("Failed to add SSE route\n");
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
+    goto cleanup;
   }
 
   /* Assign router to context */
@@ -147,18 +144,23 @@ int main(void) {
   if (rc != C_REST_OK) {
     printf("c_rest_run returned: %d\n", rc);
   }
+  exit_code = 0;
 
   /* 5. Cleanup */
-  rc = c_rest_router_destroy(router);
-  if (rc != C_REST_OK) {
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
+cleanup:
+  if (router) {
+    rc = c_rest_router_destroy(router);
+    if (rc != C_REST_OK)
+      exit_code = 1;
   }
-  rc = c_rest_destroy(ctx);
-  if (rc != C_REST_OK)
-    return 1;
+  if (ctx) {
+    rc = c_rest_destroy(ctx);
+    if (rc != C_REST_OK)
+      exit_code = 1;
+  }
 
-  printf("Server stopped.\n");
-  return 0;
+  if (exit_code == 0) {
+    printf("Server stopped.\n");
+  }
+  return exit_code;
 }

@@ -223,8 +223,9 @@ c_rest_error_t c_rest_http23_ctx_destroy(c_rest_http23_ctx_t *ctx) {
 
   rc = c_rest_request_cleanup(ctx->request);
   if (rc != C_REST_OK) {
-    return rc;
+    goto h23_destroy_free;
   }
+h23_destroy_free:
   C_REST_FREE(ctx->request);
   if (ctx->method_buf)
     C_REST_FREE(ctx->method_buf);
@@ -232,7 +233,7 @@ c_rest_error_t c_rest_http23_ctx_destroy(c_rest_http23_ctx_t *ctx) {
     C_REST_FREE(ctx->path_buf);
 
   C_REST_FREE(ctx);
-  return C_REST_OK;
+  return rc;
 }
 
 c_rest_error_t c_rest_http23_process(c_rest_http23_ctx_t *ctx, const char *data,
@@ -258,8 +259,10 @@ c_rest_error_t c_rest_http23_process(c_rest_http23_ctx_t *ctx, const char *data,
     }
 
     while (len - pos >= 9) {
-      size_t frame_len = ((size_t)u[pos] << 16) | ((size_t)u[pos + 1] << 8) |
-                         (size_t)u[pos + 2];
+      unsigned long raw_frame_len = ((unsigned long)u[pos] << 16) |
+                                    ((unsigned long)u[pos + 1] << 8) |
+                                    (unsigned long)u[pos + 2];
+      size_t frame_len;
       unsigned char frame_type = u[pos + 3];
       unsigned char flags = u[pos + 4];
       unsigned long stream_id = (((unsigned long)(u[pos + 5] & 0x7FU)) << 24) |
@@ -268,9 +271,10 @@ c_rest_error_t c_rest_http23_process(c_rest_http23_ctx_t *ctx, const char *data,
                                 (unsigned long)u[pos + 8];
       const unsigned char *payload;
 
-      if (len - pos - 9 < frame_len) {
+      if ((unsigned long)(len - pos - 9) < raw_frame_len) {
         break;
       }
+      frame_len = (size_t)raw_frame_len;
 
       payload = u + pos + 9;
       if (frame_type == 0x04U) {
@@ -431,7 +435,7 @@ c_rest_error_t c_rest_http23_format_response(c_rest_http23_ctx_t *ctx,
       return rc;
     }
 
-    buf[0] = (unsigned char)((hdr_len >> 16) & 0xFFU);
+    buf[0] = (unsigned char)(((unsigned long)hdr_len >> 16) & 0xFFUL);
     buf[1] = (unsigned char)((hdr_len >> 8) & 0xFFU);
     buf[2] = (unsigned char)(hdr_len & 0xFFU);
     buf[3] = 0x01U;
@@ -476,7 +480,7 @@ c_rest_error_t c_rest_http23_format_response(c_rest_http23_ctx_t *ctx,
 
   if (body_len > 0) {
     if (ctx->protocol == C_REST_PROTOCOL_HTTP2) {
-      buf[off++] = (unsigned char)((body_len >> 16) & 0xFFU);
+      buf[off++] = (unsigned char)(((unsigned long)body_len >> 16) & 0xFFUL);
       buf[off++] = (unsigned char)((body_len >> 8) & 0xFFU);
       buf[off++] = (unsigned char)(body_len & 0xFFU);
       buf[off++] = 0x00U;

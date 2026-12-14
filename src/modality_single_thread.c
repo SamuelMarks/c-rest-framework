@@ -68,7 +68,8 @@ single_thread_init(struct c_rest_context *ctx) {
 static NO_DISCARD c_rest_error_t
 single_thread_destroy(struct c_rest_context *ctx) {
   struct single_thread_state *state;
-  c_rest_error_t rc;
+  c_rest_error_t err_rc = C_REST_OK;
+  c_rest_error_t rc = C_REST_OK;
   if (!ctx || !ctx->internal_state) {
     return C_REST_ERROR_INVALID_ARG;
   }
@@ -76,27 +77,32 @@ single_thread_destroy(struct c_rest_context *ctx) {
   state = (struct single_thread_state *)ctx->internal_state;
 
   if (state->server_sock != C_REST_INVALID_SOCKET) {
+    c_rest_socket_t sock_to_close = state->server_sock;
+    state->server_sock = C_REST_INVALID_SOCKET;
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
     if (ctx->cm_env) {
-      rc = cm_socket_close(ctx->cm_env, state->server_sock);
-    } else {
-      rc = c_rest_socket_close(state->server_sock);
+      rc = cm_socket_close(ctx->cm_env, sock_to_close);
       if (rc != C_REST_OK) {
-        return rc;
+        err_rc = rc;
+        goto st_destroy_free;
+      }
+    } else {
+      rc = c_rest_socket_close(sock_to_close);
+      if (rc != C_REST_OK) {
+        err_rc = rc;
+        goto st_destroy_free;
       }
     }
 #else
-    rc = c_rest_socket_close(state->server_sock);
+    rc = c_rest_socket_close(sock_to_close);
     if (rc != C_REST_OK) {
-      return rc;
+      err_rc = rc;
+      goto st_destroy_free;
     }
-
-#endif
-#if defined(_WIN32)
-    state->server_sock = C_REST_INVALID_SOCKET;
 #endif
   }
 
+st_destroy_free:
   ctx->allocator.free_cb(state);
   ctx->internal_state = NULL;
 
@@ -107,12 +113,15 @@ single_thread_destroy(struct c_rest_context *ctx) {
     }
   }
 
-  return C_REST_OK;
+  if (err_rc != C_REST_OK) {
+    return err_rc;
+  }
+  return rc;
 }
 
 static NO_DISCARD c_rest_error_t single_thread_run(struct c_rest_context *ctx) {
   struct single_thread_state *state;
-  c_rest_error_t rc;
+  c_rest_error_t rc = C_REST_OK;
   if (!ctx || !ctx->internal_state) {
     return C_REST_ERROR_INVALID_ARG;
   }
@@ -124,9 +133,8 @@ static NO_DISCARD c_rest_error_t single_thread_run(struct c_rest_context *ctx) {
 #if defined(_WIN32)
     rc = ctx->logger.log_cb("SINGLE_THREAD modality run started");
     if (rc != C_REST_OK) {
-      return rc;
+      goto st_run_cleanup;
     }
-
 #endif
   }
 
@@ -134,35 +142,37 @@ static NO_DISCARD c_rest_error_t single_thread_run(struct c_rest_context *ctx) {
     rc = c_rest_socket_create(&state->server_sock);
     if (rc != C_REST_OK) {
       fprintf(stderr, "SINGLE_THREAD: Failed to create socket\n");
-      return rc;
+      goto st_run_cleanup;
     }
 
     rc = c_rest_socket_bind(state->server_sock, ctx->listen_address,
                             ctx->listen_port);
     if (rc != C_REST_OK) {
+      c_rest_socket_t sock_to_close = state->server_sock;
+      c_rest_error_t close_rc;
       fprintf(stderr, "SINGLE_THREAD: Failed to bind socket to %s:%d\n",
               ctx->listen_address, ctx->listen_port);
-      {
-        c_rest_error_t close_rc = c_rest_socket_close(state->server_sock);
-        if (close_rc != C_REST_OK) {
-          return close_rc;
-        }
-      }
       state->server_sock = C_REST_INVALID_SOCKET;
-      return rc;
+      close_rc = c_rest_socket_close(sock_to_close);
+      if (close_rc != C_REST_OK) {
+        state->is_running = 0;
+        return close_rc;
+      }
+      goto st_run_cleanup;
     }
 
     rc = c_rest_socket_listen(state->server_sock, 128);
     if (rc != C_REST_OK) {
+      c_rest_socket_t sock_to_close = state->server_sock;
+      c_rest_error_t close_rc;
       fprintf(stderr, "SINGLE_THREAD: Failed to listen on socket\n");
-      {
-        c_rest_error_t close_rc = c_rest_socket_close(state->server_sock);
-        if (close_rc != C_REST_OK) {
-          return close_rc;
-        }
-      }
       state->server_sock = C_REST_INVALID_SOCKET;
-      return rc;
+      close_rc = c_rest_socket_close(sock_to_close);
+      if (close_rc != C_REST_OK) {
+        state->is_running = 0;
+        return close_rc;
+      }
+      goto st_run_cleanup;
     }
   }
 
@@ -175,10 +185,7 @@ static NO_DISCARD c_rest_error_t single_thread_run(struct c_rest_context *ctx) {
 
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
     if (ctx->cm_env) {
-      if (cm_socket_accept(ctx->cm_env, state->server_sock, &client_sock) ==
-          0) {
-        res = C_REST_OK;
-      }
+      res = cm_socket_accept(ctx->cm_env, state->server_sock, &client_sock);
     } else {
       res = c_rest_socket_accept(state->server_sock, &client_sock);
     }
@@ -189,29 +196,37 @@ static NO_DISCARD c_rest_error_t single_thread_run(struct c_rest_context *ctx) {
     if (res != C_REST_OK) {
       if (!state->is_running)
         continue;
+      state->is_running = 0;
       return res;
     }
 
     if (client_sock != C_REST_INVALID_SOCKET) {
+      c_rest_error_t h_rc;
+      c_rest_error_t cl_rc;
       printf("HANDLING CONNECTION!\n");
-      rc = c_rest_handle_connection(ctx, client_sock);
-      if (rc != C_REST_OK) {
-        return rc;
+      h_rc = c_rest_handle_connection(ctx, client_sock);
+      if (h_rc != C_REST_OK) {
+        goto st_close_client;
       }
 
+    st_close_client:;
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
       if (ctx->cm_env) {
-        rc = cm_socket_close(ctx->cm_env, client_sock);
+        cl_rc = cm_socket_close(ctx->cm_env, client_sock);
       } else {
-        rc = c_rest_socket_close(client_sock);
-        if (rc != C_REST_OK)
-          return rc;
+        cl_rc = c_rest_socket_close(client_sock);
       }
 #else
-      rc = c_rest_socket_close(client_sock);
-      if (rc != C_REST_OK)
-        return rc;
+      cl_rc = c_rest_socket_close(client_sock);
 #endif
+      if (cl_rc != C_REST_OK) {
+        state->is_running = 0;
+        return cl_rc;
+      }
+      if (h_rc != C_REST_OK) {
+        state->is_running = 0;
+        return h_rc;
+      }
     } else {
       break;
     }
@@ -225,11 +240,14 @@ static NO_DISCARD c_rest_error_t single_thread_run(struct c_rest_context *ctx) {
     if (rc != C_REST_OK) {
       return rc;
     }
-
 #endif
   }
 
   return C_REST_OK;
+
+st_run_cleanup:
+  state->is_running = 0;
+  return rc;
 }
 static NO_DISCARD c_rest_error_t
 single_thread_stop(struct c_rest_context *ctx) {
@@ -242,24 +260,25 @@ single_thread_stop(struct c_rest_context *ctx) {
   state->is_running = 0;
 
   if (state->server_sock != C_REST_INVALID_SOCKET) {
+    c_rest_socket_t sock_to_close = state->server_sock;
+    state->server_sock = C_REST_INVALID_SOCKET;
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
     if (ctx->cm_env) {
-      rc = cm_socket_close(ctx->cm_env, state->server_sock);
+      rc = cm_socket_close(ctx->cm_env, sock_to_close);
+      if (rc != C_REST_OK) {
+        return rc;
+      }
     } else {
-      rc = c_rest_socket_close(state->server_sock);
+      rc = c_rest_socket_close(sock_to_close);
       if (rc != C_REST_OK) {
         return rc;
       }
     }
 #else
-    rc = c_rest_socket_close(state->server_sock);
+    rc = c_rest_socket_close(sock_to_close);
     if (rc != C_REST_OK) {
       return rc;
     }
-
-#endif
-#if defined(_WIN32)
-    state->server_sock = C_REST_INVALID_SOCKET;
 #endif
   }
 
@@ -269,7 +288,6 @@ single_thread_stop(struct c_rest_context *ctx) {
     if (rc != C_REST_OK) {
       return rc;
     }
-
 #endif
   }
 

@@ -79,7 +79,11 @@ TEST test_compression_gzip_basic(void) {
 }
 
 TEST test_compression_gzip_large(void) {
-  size_t in_len = 200000;
+#if defined(__I86__) || defined(_M_I86)
+  size_t in_len = 16384U;
+#else
+  size_t in_len = 200000UL;
+#endif
   char *test_data = NULL;
   unsigned char *comp_data = NULL;
   size_t comp_len = 0;
@@ -135,7 +139,11 @@ TEST test_compression_brotli_basic(void) {
 }
 
 TEST test_compression_brotli_large(void) {
-  size_t in_len = 200000;
+#if defined(__I86__) || defined(_M_I86)
+  size_t in_len = 16384U;
+#else
+  size_t in_len = 200000UL;
+#endif
   char *test_data = NULL;
   unsigned char *comp_data = NULL;
   size_t comp_len = 0;
@@ -530,8 +538,8 @@ TEST test_compression_oom_sweep(void) {
                                         (const unsigned char *)"abc", 3, &out_d,
                                         &out_l) == C_REST_OK);
     g_mock_lib_fail = 0;
-    if (out_d)
-      C_REST_FREE(out_d);
+    ASSERT_EQ(NULL, out_d);
+    ASSERT_EQ(0, out_l);
   }
 #endif
   PASS();
@@ -724,7 +732,11 @@ TEST test_compression_realloc_failures(void) {
   unsigned char *comp_data = NULL;
   size_t comp_len = 0;
   c_rest_compression_ctx_t *ctx = NULL;
-  size_t large_sz = 100000;
+#if defined(__I86__) || defined(_M_I86)
+  size_t large_sz = 16384U;
+#else
+  size_t large_sz = 100000UL;
+#endif
   char *large_data = (char *)malloc(large_sz);
   if (!large_data)
     FAIL();
@@ -780,7 +792,11 @@ TEST test_compression_realloc_finish_failures(void) {
   unsigned char *comp_data = NULL;
   size_t comp_len = 0;
   c_rest_compression_ctx_t *ctx = NULL;
-  size_t large_sz = 100000;
+#if defined(__I86__) || defined(_M_I86)
+  size_t large_sz = 16384U;
+#else
+  size_t large_sz = 100000UL;
+#endif
   char *large_data = (char *)malloc(large_sz);
   if (!large_data)
     FAIL();

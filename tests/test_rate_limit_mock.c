@@ -39,7 +39,8 @@ static c_rest_error_t mock_c_rest_mutex_unlock(c_rest_mutex_t mutex) {
 static c_rest_error_t mock_c_rest_mutex_destroy(c_rest_mutex_t mutex) {
     if (g_mock_mutex_destroy_fail) {
         g_mock_mutex_destroy_fail = 0;
-        return C_REST_ERROR_GENERIC;
+        return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                                (int)c_rest_mutex_destroy(mutex));
     }
     return c_rest_mutex_destroy(mutex);
 }
@@ -47,7 +48,8 @@ static c_rest_error_t mock_c_rest_mutex_destroy(c_rest_mutex_t mutex) {
 static c_rest_error_t mock_c_rest_hashmap_destroy(struct c_rest_hashmap *map, c_rest_hashmap_free_fn free_value) {
     if (g_mock_hashmap_destroy_fail) {
         g_mock_hashmap_destroy_fail = 0;
-        return C_REST_ERROR_GENERIC;
+        return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                                (int)c_rest_hashmap_destroy(map, free_value));
     }
     return c_rest_hashmap_destroy(map, free_value);
 }
@@ -124,7 +126,6 @@ TEST test_rate_limit_error_branches(void) {
   g_mock_mutex_create_fail = 1;
   g_mock_hashmap_destroy_fail = 1;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_rate_limiter_init(&rl, 10, 60, 1));
-  ASSERT_EQ(C_REST_OK, c_rest_hashmap_destroy(&rl.buckets, NULL));
 
   /* init: fails on mutex_create fail, hashmap_destroy succeeds */
   g_mock_mutex_create_fail = 1;
@@ -191,24 +192,29 @@ TEST test_rate_limit_error_branches(void) {
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_rate_limiter_destroy(&rl));
 
   /* destroy: fails on hashmap_destroy and unlock fails */
+  ASSERT_EQ(C_REST_OK, c_rest_rate_limiter_init(&rl, 10, 60, 1));
   g_mock_hashmap_destroy_fail = 1;
   g_mock_mutex_unlock_fail = 1;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_rate_limiter_destroy(&rl));
 
   /* destroy: fails on hashmap_destroy and unlock succeeds */
+  ASSERT_EQ(C_REST_OK, c_rest_rate_limiter_init(&rl, 10, 60, 1));
   g_mock_hashmap_destroy_fail = 1;
   g_mock_mutex_unlock_fail = 0;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_rate_limiter_destroy(&rl));
 
   /* destroy: fails on mutex_unlock */
+  ASSERT_EQ(C_REST_OK, c_rest_rate_limiter_init(&rl, 10, 60, 1));
   g_mock_mutex_unlock_fail = 1;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_rate_limiter_destroy(&rl));
 
   /* destroy: fails on mutex_destroy */
+  ASSERT_EQ(C_REST_OK, c_rest_rate_limiter_init(&rl, 10, 60, 1));
   g_mock_mutex_destroy_fail = 1;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_rate_limiter_destroy(&rl));
 
   /* destroy: normal success */
+  ASSERT_EQ(C_REST_OK, c_rest_rate_limiter_init(&rl, 10, 60, 1));
   ASSERT_EQ(C_REST_OK, c_rest_rate_limiter_destroy(&rl));
 
   /* check on uninitialized limiter */

@@ -43,7 +43,7 @@ static void sig_handler(int sig) {
 }
 
 int main(void) {
-
+  int exit_code = 1;
   struct c_rest_context *ctx = NULL;
   c_rest_router *router = NULL;
   c_rest_error_t res;
@@ -63,9 +63,7 @@ int main(void) {
   res = c_rest_router_init(&router);
   if (res != 0) {
     printf("Failed to init router\n");
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
+    goto cleanup;
   }
 
   /* 3. Add WebSocket Route */
@@ -73,11 +71,7 @@ int main(void) {
                                     my_ws_on_close, NULL);
   if (res != 0) {
     printf("Failed to add WebSocket route\n");
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
+    goto cleanup;
   }
 
   /* Assign router to context */
@@ -89,18 +83,23 @@ int main(void) {
   if (res != C_REST_OK) {
     printf("Server stopped with code: %d\n", res);
   }
+  exit_code = 0;
 
   /* 5. Cleanup */
-  res = c_rest_router_destroy(router);
-  if (res != C_REST_OK) {
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
+cleanup:
+  if (router) {
+    res = c_rest_router_destroy(router);
+    if (res != C_REST_OK)
+      exit_code = 1;
   }
-  res = c_rest_destroy(ctx);
-  if (res != C_REST_OK)
-    return 1;
+  if (ctx) {
+    res = c_rest_destroy(ctx);
+    if (res != C_REST_OK)
+      exit_code = 1;
+  }
 
-  printf("Server stopped.\n");
-  return 0;
+  if (exit_code == 0) {
+    printf("Server stopped.\n");
+  }
+  return exit_code;
 }

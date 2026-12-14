@@ -72,7 +72,7 @@ int main(void) {
 #if defined(_WIN32)
   WSADATA wsa;
   WSAStartup(MAKEWORD(2, 2), &wsa);
-#else
+#elif defined(SIGPIPE)
   signal(SIGPIPE, SIG_IGN);
 #endif
 

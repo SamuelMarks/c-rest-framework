@@ -7,6 +7,7 @@
 /* clang-format on */
 
 int main(void) {
+  int exit_code = 1;
   c_rest_http23_ctx_t *ctx = NULL;
   c_rest_error_t res;
   static const unsigned char h3_req_frame[4] = {0x01U, 0x02U, 0x82U, 0x84U};
@@ -29,25 +30,16 @@ int main(void) {
   printf("Processing HTTP/3 HEADERS frame...\n");
   res = c_rest_http23_process(ctx, (const char *)h3_req_frame,
                               sizeof(h3_req_frame), &consumed);
-  if (res != C_REST_OK) {
-    if (c_rest_http23_ctx_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (res != C_REST_OK)
+    goto cleanup;
 
   res = c_rest_http23_is_request_ready(ctx, &ready);
-  if (res != C_REST_OK || !ready) {
-    if (c_rest_http23_ctx_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (res != C_REST_OK || !ready)
+    goto cleanup;
 
   res = c_rest_http23_get_request(ctx, &req);
-  if (res != C_REST_OK || !req) {
-    if (c_rest_http23_ctx_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (res != C_REST_OK || !req)
+    goto cleanup;
 
   printf("Request Received: %s %s\n", req->method, req->path);
 
@@ -57,18 +49,21 @@ int main(void) {
   resp.body_len = strlen(resp_body);
 
   res = c_rest_http23_format_response(ctx, &resp, &out_buf, &out_len);
-  if (res != C_REST_OK) {
-    if (c_rest_http23_ctx_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (res != C_REST_OK)
+    goto cleanup;
 
   printf("Generated HTTP/3 Response Frames (len=%u)\n", (unsigned int)out_len);
-  C_REST_FREE(out_buf);
+  exit_code = 0;
 
-  res = c_rest_http23_ctx_destroy(ctx);
-  if (res != C_REST_OK)
-    return 1;
-  printf("HTTP/2 & HTTP/3 Example Finished.\n");
-  return 0;
+cleanup:
+  C_REST_FREE(out_buf);
+  if (ctx) {
+    res = c_rest_http23_ctx_destroy(ctx);
+    if (res != C_REST_OK)
+      exit_code = 1;
+  }
+  if (exit_code == 0) {
+    printf("HTTP/2 & HTTP/3 Example Finished.\n");
+  }
+  return exit_code;
 }

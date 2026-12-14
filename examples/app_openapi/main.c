@@ -28,7 +28,7 @@ static void sig_handler(int sig) {
 }
 
 int main(void) {
-
+  int exit_code = 1;
   struct c_rest_router *router = NULL;
   struct c_rest_openapi_spec *spec = NULL;
   struct c_rest_openapi_operation op;
@@ -44,49 +44,31 @@ int main(void) {
   if (rc != C_REST_OK)
     return 1;
   rc = c_rest_enable_openapi(router, "/openapi.json");
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   rc = c_rest_enable_swagger_ui(router, "/docs", "/openapi.json");
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   rc = c_rest_router_get_openapi_spec(router, &spec);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   if (spec) {
     rc = c_rest_openapi_spec_add_component_schema(
         spec, "HelloResponse",
         "{\"type\": \"object\", \"properties\": {\"message\": {\"type\": "
         "\"string\"}}}");
-    if (rc != C_REST_OK) {
-      if (c_rest_router_destroy(router) != C_REST_OK)
-        return 1;
-      return 1;
-    }
+    if (rc != C_REST_OK)
+      goto cleanup;
   }
 
   rc = c_rest_enable_openapi(router, "/api/v0/openapi.json");
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   rc = c_rest_enable_swagger_ui(router, "/api/v0/docs", "/api/v0/openapi.json");
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   memset(&op, 0, sizeof(op));
   op.operation_id = "helloWorld";
@@ -108,38 +90,29 @@ int main(void) {
 
   rc = c_rest_router_add_openapi(router, "GET", "/api/hello",
                                  handle_hello_world, NULL, &op);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
-  /* Note: c_rest_init logic omitted to keep it small, but let's assume ctx is
-   * used */
   signal(SIGTERM, sig_handler);
   signal(SIGINT, sig_handler);
   rc = c_rest_init(C_REST_MODALITY_SYNC, &ctx);
-  if (rc == 0) {
+  if (rc == C_REST_OK) {
     rc = c_rest_set_router(ctx, router);
-    if (rc != C_REST_OK) {
-      if (c_rest_destroy(ctx) != C_REST_OK)
-        return 1;
-      if (c_rest_router_destroy(router) != C_REST_OK)
-        return 1;
-      return 1;
-    }
-
-    /* Normally we would c_rest_run(ctx) here but it blocks */
-    rc = c_rest_destroy(ctx);
-    if (rc != C_REST_OK) {
-      if (c_rest_router_destroy(router) != C_REST_OK)
-        return 1;
-      return 1;
-    }
+    if (rc != C_REST_OK)
+      goto cleanup;
   }
+  exit_code = 0;
 
-  rc = c_rest_router_destroy(router);
-  if (rc != C_REST_OK)
-    return 1;
-  return 0;
+cleanup:
+  if (ctx) {
+    rc = c_rest_destroy(ctx);
+    if (rc != C_REST_OK)
+      exit_code = 1;
+  }
+  if (router) {
+    rc = c_rest_router_destroy(router);
+    if (rc != C_REST_OK)
+      exit_code = 1;
+  }
+  return exit_code;
 }

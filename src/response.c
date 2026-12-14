@@ -303,6 +303,8 @@ c_rest_error_t c_rest_response_json(struct c_rest_response *res,
 
   if (res->body) {
     C_REST_FREE((void *)(res->body));
+    res->body = NULL;
+    res->body_len = 0;
   }
   if (C_REST_MALLOC(len + 1, &res->body) != 0) {
     res->body = NULL;
@@ -415,6 +417,8 @@ c_rest_error_t c_rest_response_html(struct c_rest_response *res,
 
   if (res->body) {
     C_REST_FREE((void *)(res->body));
+    res->body = NULL;
+    res->body_len = 0;
   }
   if (C_REST_MALLOC(len + 1, &res->body) != 0) {
     res->body = NULL;
@@ -653,6 +657,7 @@ c_rest_error_t c_rest_response_cleanup(struct c_rest_response *res) {
   if (res->body) {
     C_REST_FREE((void *)(res->body));
     res->body = NULL;
+    res->body_len = 0;
   }
 #ifdef C_REST_TESTING_MALLOC_HOOK
   return crf_seam_res_cleanup_hook();

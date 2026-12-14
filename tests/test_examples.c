@@ -1228,7 +1228,6 @@ TEST test_app_hot_reload(void) {
   memset(&res, 0, sizeof(res));
 
   ASSERT_EQ(C_REST_OK, handle_home(&req, &res, NULL));
-  res.body = NULL;
   ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
   memset(&res, 0, sizeof(res));
 

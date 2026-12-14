@@ -32,7 +32,7 @@
 #include <wolfssl/wolfcrypt/pwdbased.h>
 #endif
 
-#if !defined(C_REST_HAS_TLS) && (!defined(_MSC_VER) || _MSC_VER >= 1600) && !defined(__WATCOMC__)
+#if (!defined(C_REST_HAS_TLS) || defined(C_REST_USE_S2N)) && (!defined(_MSC_VER) || _MSC_VER >= 1600) && !defined(__WATCOMC__)
 #include <stdint.h>
 #endif
 /* clang-format on */
@@ -61,7 +61,7 @@ c_rest_tls_get_provider(enum c_rest_crypto_provider *out_provider) {
   return C_REST_OK;
 }
 
-#if !defined(C_REST_HAS_TLS)
+#if !defined(C_REST_HAS_TLS) || defined(C_REST_USE_S2N)
 
 #if defined(_MSC_VER) && _MSC_VER < 1600
 typedef unsigned __int32 c_rest_uint32_t;
@@ -387,7 +387,6 @@ c_rest_error_t c_rest_rand_bytes(unsigned char *buf, size_t len) {
 
 c_rest_error_t c_rest_sha1(const unsigned char *data, size_t len,
                            unsigned char hash[20]) {
-  c_rest_error_t rc;
   unsigned int out_len = 0;
   EVP_MD_CTX *mdctx = EVP_MD_CTX_new();
   if (!mdctx)
@@ -406,7 +405,6 @@ c_rest_error_t c_rest_sha1(const unsigned char *data, size_t len,
 
 c_rest_error_t c_rest_sha256(const unsigned char *data, size_t len,
                              unsigned char hash[32]) {
-  c_rest_error_t rc;
   unsigned int out_len = 0;
   EVP_MD_CTX *mdctx = EVP_MD_CTX_new();
   if (!mdctx)
@@ -424,7 +422,6 @@ c_rest_error_t c_rest_sha256(const unsigned char *data, size_t len,
 }
 
 c_rest_error_t c_rest_rand_bytes(unsigned char *buf, size_t len) {
-  c_rest_error_t rc;
   if (RAND_bytes(buf, (int)len) != 1) {
     return C_REST_ERROR_GENERIC;
   }
@@ -435,7 +432,6 @@ c_rest_error_t c_rest_rand_bytes(unsigned char *buf, size_t len) {
 
 c_rest_error_t c_rest_sha1(const unsigned char *data, size_t len,
                            unsigned char hash[20]) {
-  c_rest_error_t rc;
 #if MBEDTLS_VERSION_MAJOR >= 3
   if (mbedtls_sha1(data, len, hash) != 0)
     return C_REST_ERROR_GENERIC;
@@ -447,7 +443,6 @@ c_rest_error_t c_rest_sha1(const unsigned char *data, size_t len,
 
 c_rest_error_t c_rest_sha256(const unsigned char *data, size_t len,
                              unsigned char hash[32]) {
-  c_rest_error_t rc;
 #if MBEDTLS_VERSION_MAJOR >= 3
   if (mbedtls_sha256(data, len, hash, 0) != 0)
     return C_REST_ERROR_GENERIC;
@@ -458,7 +453,6 @@ c_rest_error_t c_rest_sha256(const unsigned char *data, size_t len,
 }
 
 c_rest_error_t c_rest_rand_bytes(unsigned char *buf, size_t len) {
-  c_rest_error_t rc;
   mbedtls_entropy_context entropy;
   mbedtls_ctr_drbg_context ctr_drbg;
   int ret;
@@ -478,56 +472,55 @@ c_rest_error_t c_rest_rand_bytes(unsigned char *buf, size_t len) {
   mbedtls_ctr_drbg_free(&ctr_drbg);
   mbedtls_entropy_free(&entropy);
 
-  return (ret == 0) ? 0 : 1;
+  return (ret == 0) ? C_REST_OK : C_REST_ERROR_GENERIC;
 }
 
 #elif defined(C_REST_USE_WOLFSSL)
 
 c_rest_error_t c_rest_sha1(const unsigned char *data, size_t len,
                            unsigned char hash[20]) {
-  c_rest_error_t rc;
-  wc_Sha1 sha;
-  if (wc_InitSha1(&sha) != 0)
+  c_rest_error_t rc = C_REST_ERROR_GENERIC;
+  wc_Sha sha;
+  if (wc_InitSha(&sha) != 0)
     return C_REST_ERROR_GENERIC;
-  if (wc_Sha1Update(&sha, data, len) != 0)
-    return C_REST_ERROR_GENERIC;
-  if (wc_Sha1Final(&sha, hash) != 0)
-    return C_REST_ERROR_GENERIC;
-  return C_REST_OK;
+  if (wc_ShaUpdate(&sha, data, (word32)len) != 0)
+    goto sha1_cleanup;
+  if (wc_ShaFinal(&sha, hash) != 0)
+    goto sha1_cleanup;
+  rc = C_REST_OK;
+sha1_cleanup:
+  wc_ShaFree(&sha);
+  return rc;
 }
 
 c_rest_error_t c_rest_sha256(const unsigned char *data, size_t len,
                              unsigned char hash[32]) {
-  c_rest_error_t rc;
+  c_rest_error_t rc = C_REST_ERROR_GENERIC;
   wc_Sha256 sha256;
   if (wc_InitSha256(&sha256) != 0)
     return C_REST_ERROR_GENERIC;
-  if (wc_Sha256Update(&sha256, data, len) != 0)
-    return C_REST_ERROR_GENERIC;
+  if (wc_Sha256Update(&sha256, data, (word32)len) != 0)
+    goto sha256_cleanup;
   if (wc_Sha256Final(&sha256, hash) != 0)
-    return C_REST_ERROR_GENERIC;
-  return C_REST_OK;
+    goto sha256_cleanup;
+  rc = C_REST_OK;
+sha256_cleanup:
+  wc_Sha256Free(&sha256);
+  return rc;
 }
 
 c_rest_error_t c_rest_rand_bytes(unsigned char *buf, size_t len) {
-  c_rest_error_t rc;
+  c_rest_error_t rc = C_REST_OK;
   WC_RNG rng;
   if (wc_InitRng(&rng) != 0)
     return C_REST_ERROR_GENERIC;
-  if (wc_RNG_GenerateBlock(&rng, buf, len) != 0) {
-    wc_FreeRng(&rng);
-    return C_REST_ERROR_GENERIC;
+  if (wc_RNG_GenerateBlock(&rng, buf, (word32)len) != 0) {
+    rc = C_REST_ERROR_GENERIC;
   }
   wc_FreeRng(&rng);
-  return C_REST_OK;
+  return rc;
 }
 
-#elif defined(C_REST_USE_S2N)
-/* s2n primarily implements TLS, so we fall back to custom for pure hashes if no
- * other crypto provider is used alongside it */
-/* Often s2n is built against awslc or openssl, but for our strict decoupling
- * we'll just fall back to custom here if ONLY s2n is specified for TLS */
-/* ... same custom implementation as !defined(C_REST_HAS_TLS) block ... */
 #endif
 
 #ifdef C_REST_TESTING_MALLOC_HOOK
@@ -554,7 +547,6 @@ c_rest_error_t c_rest_rand_bytes(unsigned char *buf, size_t len) {
 c_rest_error_t c_rest_hmac_sha256(const unsigned char *key, size_t key_len,
                                   const unsigned char *data, size_t data_len,
                                   unsigned char hash[32]) {
-  c_rest_error_t rc;
   unsigned int out_len = 32;
   if (!HMAC(EVP_sha256(), key, (int)key_len, data, data_len, hash, &out_len)) {
     return C_REST_ERROR_GENERIC;
@@ -580,7 +572,6 @@ c_rest_pbkdf2_hmac_sha256(const unsigned char *password, size_t password_len,
 c_rest_error_t c_rest_hmac_sha256(const unsigned char *key, size_t key_len,
                                   const unsigned char *data, size_t data_len,
                                   unsigned char hash[32]) {
-  c_rest_error_t rc;
   const mbedtls_md_info_t *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
   if (!info)
     return C_REST_ERROR_GENERIC;
@@ -610,7 +601,7 @@ c_rest_pbkdf2_hmac_sha256(const unsigned char *password, size_t password_len,
   ret = mbedtls_pkcs5_pbkdf2_hmac(&ctx, password, password_len, salt, salt_len,
                                   iterations, (uint32_t)dk_len, out_key);
   mbedtls_md_free(&ctx);
-  return ret == 0 ? 0 : 1;
+  return (ret == 0) ? C_REST_OK : C_REST_ERROR_GENERIC;
 }
 
 #elif defined(C_REST_USE_WOLFSSL)
@@ -618,26 +609,30 @@ c_rest_pbkdf2_hmac_sha256(const unsigned char *password, size_t password_len,
 c_rest_error_t c_rest_hmac_sha256(const unsigned char *key, size_t key_len,
                                   const unsigned char *data, size_t data_len,
                                   unsigned char hash[32]) {
-  c_rest_error_t rc;
+  c_rest_error_t rc = C_REST_ERROR_GENERIC;
   Hmac hmac;
+  if (wc_HmacInit(&hmac, NULL, INVALID_DEVID) != 0)
+    return C_REST_ERROR_GENERIC;
   if (wc_HmacSetKey(&hmac, WC_HASH_TYPE_SHA256, key, (word32)key_len) != 0)
-    return C_REST_ERROR_GENERIC;
+    goto hmac_cleanup;
   if (wc_HmacUpdate(&hmac, data, (word32)data_len) != 0)
-    return C_REST_ERROR_GENERIC;
+    goto hmac_cleanup;
   if (wc_HmacFinal(&hmac, hash) != 0)
-    return C_REST_ERROR_GENERIC;
-  return C_REST_OK;
+    goto hmac_cleanup;
+  rc = C_REST_OK;
+hmac_cleanup:
+  wc_HmacFree(&hmac);
+  return rc;
 }
 
-c_rest_error_t rc = c_rest_pbkdf2_hmac_sha256(
-    const unsigned char *password, size_t password_len,
-    const unsigned char *salt, size_t salt_len, unsigned long iterations,
-    size_t dk_len, unsigned char *out_key) {
+c_rest_error_t
+c_rest_pbkdf2_hmac_sha256(const unsigned char *password, size_t password_len,
+                          const unsigned char *salt, size_t salt_len,
+                          unsigned long iterations, size_t dk_len,
+                          unsigned char *out_key) {
   int ret = wc_PBKDF2(out_key, password, (int)password_len, salt, (int)salt_len,
                       (int)iterations, (int)dk_len, WC_HASH_TYPE_SHA256);
-  if (rc != C_REST_OK)
-    return rc;
-  return ret == 0 ? 0 : 1;
+  return (ret == 0) ? C_REST_OK : C_REST_ERROR_GENERIC;
 }
 
 #else
@@ -806,11 +801,14 @@ c_rest_pbkdf2_hmac_sha256(const unsigned char *password, size_t password_len,
 #endif
 c_rest_error_t c_rest_random_string_generate(size_t entropy_bytes,
                                              char **out_str) {
-  unsigned char *rand_buf;
+  unsigned char *rand_buf = NULL;
   size_t out_len = 0;
-  c_rest_error_t rc;
+  c_rest_error_t rc = C_REST_OK;
 
-  if (!out_str || entropy_bytes == 0)
+  if (!out_str)
+    return C_REST_ERROR_GENERIC;
+  *out_str = NULL;
+  if (entropy_bytes == 0)
     return C_REST_ERROR_GENERIC;
 
   if (C_REST_MALLOC(entropy_bytes, &rand_buf) != 0) {
@@ -818,33 +816,29 @@ c_rest_error_t c_rest_random_string_generate(size_t entropy_bytes,
   }
 
   rc = c_rest_rand_bytes(rand_buf, entropy_bytes);
-  if (rc != C_REST_OK) {
-    C_REST_FREE((void *)(rand_buf));
-    return rc;
-  }
+  if (rc != C_REST_OK)
+    goto rand_str_cleanup;
 
   rc = c_rest_base64url_encode(rand_buf, entropy_bytes, NULL, &out_len);
-  if (rc != C_REST_OK) {
-    C_REST_FREE((void *)(rand_buf));
-    return rc;
-  }
+  if (rc != C_REST_OK)
+    goto rand_str_cleanup;
 
   if (C_REST_MALLOC(out_len + 1, out_str) != 0) {
-    C_REST_FREE((void *)(rand_buf));
-    return C_REST_ERROR_GENERIC;
+    rc = C_REST_ERROR_GENERIC;
+    goto rand_str_cleanup;
   }
 
   rc = c_rest_base64url_encode(rand_buf, entropy_bytes, *out_str, &out_len);
   if (rc != C_REST_OK) {
     C_REST_FREE((void *)(*out_str));
     *out_str = NULL;
-    C_REST_FREE((void *)(rand_buf));
-    return rc;
+    goto rand_str_cleanup;
   }
   (*out_str)[out_len] = '\0';
 
+rand_str_cleanup:
   C_REST_FREE((void *)(rand_buf));
-  return C_REST_OK;
+  return rc;
 }
 
 c_rest_error_t c_rest_oauth2_generate_access_token(char **out_token) {
@@ -856,7 +850,7 @@ c_rest_error_t c_rest_oauth2_generate_access_token(char **out_token) {
 c_rest_error_t c_rest_jwt_sign_hs256(const char *json_payload,
                                      const unsigned char *secret,
                                      size_t secret_len, char **out_token) {
-  c_rest_error_t rc;
+  c_rest_error_t rc = C_REST_OK;
   const char *header = "{\"alg\":\"HS256\",\"typ\":\"JWT\"}";
   char *encoded_header = NULL;
   size_t header_len = 0;
@@ -873,6 +867,7 @@ c_rest_error_t c_rest_jwt_sign_hs256(const char *json_payload,
 
   if (!json_payload || !secret || !out_token)
     return C_REST_ERROR_GENERIC;
+  *out_token = NULL;
 
   rc = c_rest_base64url_encode((const unsigned char *)header, strlen(header),
                                NULL, &header_len);
@@ -883,35 +878,27 @@ c_rest_error_t c_rest_jwt_sign_hs256(const char *json_payload,
   }
   rc = c_rest_base64url_encode((const unsigned char *)header, strlen(header),
                                encoded_header, &header_len);
-  if (rc != C_REST_OK) {
-    C_REST_FREE((void *)(encoded_header));
-    return rc;
-  }
+  if (rc != C_REST_OK)
+    goto jwt_sign_cleanup;
 
   rc = c_rest_base64url_encode((const unsigned char *)json_payload,
                                strlen(json_payload), NULL, &payload_len);
-  if (rc != C_REST_OK) {
-    C_REST_FREE((void *)(encoded_header));
-    return rc;
-  }
+  if (rc != C_REST_OK)
+    goto jwt_sign_cleanup;
   if (C_REST_MALLOC(payload_len + 1, &encoded_payload) != 0) {
-    C_REST_FREE((void *)(encoded_header));
-    return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    rc = C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    goto jwt_sign_cleanup;
   }
   rc = c_rest_base64url_encode((const unsigned char *)json_payload,
                                strlen(json_payload), encoded_payload,
                                &payload_len);
-  if (rc != C_REST_OK) {
-    C_REST_FREE((void *)(encoded_header));
-    C_REST_FREE((void *)(encoded_payload));
-    return rc;
-  }
+  if (rc != C_REST_OK)
+    goto jwt_sign_cleanup;
 
   to_sign_alloc = strlen(encoded_header) + 1 + strlen(encoded_payload) + 1;
   if (C_REST_MALLOC(to_sign_alloc, &to_sign) != 0) {
-    C_REST_FREE((void *)(encoded_header));
-    C_REST_FREE((void *)(encoded_payload));
-    return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    rc = C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    goto jwt_sign_cleanup;
   }
 
 #if defined(_MSC_VER)
@@ -926,44 +913,26 @@ c_rest_error_t c_rest_jwt_sign_hs256(const char *json_payload,
 
   real_to_sign_len = strlen(to_sign);
 
-  if ((rc = c_rest_hmac_sha256(secret, secret_len,
-                               (const unsigned char *)to_sign, real_to_sign_len,
-                               sig)) != 0) {
-    C_REST_FREE((void *)(encoded_header));
-    C_REST_FREE((void *)(encoded_payload));
-    C_REST_FREE((void *)(to_sign));
-    return rc;
-  }
+  rc = c_rest_hmac_sha256(secret, secret_len, (const unsigned char *)to_sign,
+                          real_to_sign_len, sig);
+  if (rc != C_REST_OK)
+    goto jwt_sign_cleanup;
 
   rc = c_rest_base64url_encode(sig, 32, NULL, &sig_len);
-  if (rc != C_REST_OK) {
-    C_REST_FREE((void *)(encoded_header));
-    C_REST_FREE((void *)(encoded_payload));
-    C_REST_FREE((void *)(to_sign));
-    return rc;
-  }
+  if (rc != C_REST_OK)
+    goto jwt_sign_cleanup;
   if (C_REST_MALLOC(sig_len + 1, &encoded_sig) != 0) {
-    C_REST_FREE((void *)(encoded_header));
-    C_REST_FREE((void *)(encoded_payload));
-    C_REST_FREE((void *)(to_sign));
-    return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    rc = C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    goto jwt_sign_cleanup;
   }
   rc = c_rest_base64url_encode(sig, 32, encoded_sig, &sig_len);
-  if (rc != C_REST_OK) {
-    C_REST_FREE((void *)(encoded_header));
-    C_REST_FREE((void *)(encoded_payload));
-    C_REST_FREE((void *)(to_sign));
-    C_REST_FREE((void *)(encoded_sig));
-    return rc;
-  }
+  if (rc != C_REST_OK)
+    goto jwt_sign_cleanup;
 
   token_alloc = strlen(to_sign) + 1 + strlen(encoded_sig) + 1;
   if (C_REST_MALLOC(token_alloc, &token) != 0) {
-    C_REST_FREE((void *)(encoded_header));
-    C_REST_FREE((void *)(encoded_payload));
-    C_REST_FREE((void *)(to_sign));
-    C_REST_FREE((void *)(encoded_sig));
-    return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    rc = C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    goto jwt_sign_cleanup;
   }
 
 #if defined(_MSC_VER)
@@ -976,23 +945,25 @@ c_rest_error_t c_rest_jwt_sign_hs256(const char *json_payload,
   strcat(token, encoded_sig);
 #endif
 
+  *out_token = token;
+  rc = C_REST_OK;
+
+jwt_sign_cleanup:
   C_REST_FREE((void *)(encoded_header));
   C_REST_FREE((void *)(encoded_payload));
   C_REST_FREE((void *)(to_sign));
   C_REST_FREE((void *)(encoded_sig));
-
-  *out_token = token;
-  return C_REST_OK;
+  return rc;
 }
 
 c_rest_error_t c_rest_jwt_verify_hs256(const char *token,
                                        const unsigned char *secret,
                                        size_t secret_len, char **out_payload) {
-  c_rest_error_t rc;
+  c_rest_error_t rc = C_REST_OK;
   const char *dot1;
   const char *dot2;
   size_t to_sign_len;
-  char *to_sign;
+  char *to_sign = NULL;
   unsigned char expected_sig[32];
   char *encoded_expected_sig = NULL;
   size_t encoded_expected_sig_len = 0;
@@ -1003,6 +974,7 @@ c_rest_error_t c_rest_jwt_verify_hs256(const char *token,
 
   if (!token || !secret || !out_payload)
     return C_REST_ERROR_GENERIC;
+  *out_payload = NULL;
 
   dot1 = strchr(token, '.');
   if (!dot1)
@@ -1024,54 +996,59 @@ c_rest_error_t c_rest_jwt_verify_hs256(const char *token,
 
   provided_sig = dot2 + 1;
 
-  if ((rc = c_rest_hmac_sha256(secret, secret_len,
-                               (const unsigned char *)to_sign, to_sign_len,
-                               expected_sig)) != 0) {
-    C_REST_FREE((void *)(to_sign));
-    return rc;
-  }
+  rc = c_rest_hmac_sha256(secret, secret_len, (const unsigned char *)to_sign,
+                          to_sign_len, expected_sig);
+  if (rc != C_REST_OK)
+    goto jwt_verify_cleanup;
   C_REST_FREE((void *)(to_sign));
+  to_sign = NULL;
 
   rc = c_rest_base64url_encode(expected_sig, 32, NULL,
                                &encoded_expected_sig_len);
   if (rc != C_REST_OK)
-    return rc;
+    goto jwt_verify_cleanup;
   if (C_REST_MALLOC(encoded_expected_sig_len + 1, &encoded_expected_sig) != 0) {
-    return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    rc = C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    goto jwt_verify_cleanup;
   }
   rc = c_rest_base64url_encode(expected_sig, 32, encoded_expected_sig,
                                &encoded_expected_sig_len);
-  if (rc != C_REST_OK) {
-    C_REST_FREE((void *)(encoded_expected_sig));
-    return rc;
-  }
+  if (rc != C_REST_OK)
+    goto jwt_verify_cleanup;
 
   if (strcmp(provided_sig, encoded_expected_sig) != 0) {
-    C_REST_FREE((void *)(encoded_expected_sig));
-    return C_REST_ERROR_GENERIC;
+    rc = C_REST_ERROR_GENERIC;
+    goto jwt_verify_cleanup;
   }
   C_REST_FREE((void *)(encoded_expected_sig));
+  encoded_expected_sig = NULL;
 
   payload_b64_len = (size_t)(dot2 - (dot1 + 1));
   rc = c_rest_base64url_decode(dot1 + 1, payload_b64_len, NULL,
                                &decoded_payload_len);
   if (rc != C_REST_OK)
-    return rc;
+    goto jwt_verify_cleanup;
 
   if (C_REST_MALLOC(decoded_payload_len + 1, &decoded_payload) != 0) {
-    return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    rc = C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    goto jwt_verify_cleanup;
   }
 
   rc = c_rest_base64url_decode(dot1 + 1, payload_b64_len, decoded_payload,
                                &decoded_payload_len);
   if (rc != C_REST_OK) {
     C_REST_FREE((void *)(decoded_payload));
-    return rc;
+    goto jwt_verify_cleanup;
   }
   decoded_payload[decoded_payload_len] = '\0';
 
   *out_payload = (char *)decoded_payload;
-  return C_REST_OK;
+  rc = C_REST_OK;
+
+jwt_verify_cleanup:
+  C_REST_FREE((void *)(to_sign));
+  C_REST_FREE((void *)(encoded_expected_sig));
+  return rc;
 }
 
 #define C_REST_PBKDF2_ITERATIONS 100000UL
@@ -1086,7 +1063,7 @@ c_rest_error_t c_rest_jwt_verify_hs256(const char *token,
 c_rest_error_t c_rest_hash_password(const char *password,
                                     enum c_rest_password_hash_alg alg,
                                     char **out_hash) {
-  c_rest_error_t rc;
+  c_rest_error_t rc = C_REST_OK;
   unsigned char salt[C_REST_PBKDF2_SALT_LEN];
   unsigned char hash[C_REST_PBKDF2_HASH_LEN];
   char *salt_b64 = NULL;
@@ -1094,11 +1071,11 @@ c_rest_error_t c_rest_hash_password(const char *password,
   char *hash_b64 = NULL;
   size_t hash_b64_len = 0;
   size_t out_len = 0;
-  c_rest_error_t res = C_REST_ERROR_GENERIC;
 
   if (!password || !out_hash) {
     return C_REST_ERROR_GENERIC;
   }
+  *out_hash = NULL;
 
   if (alg != C_REST_HASH_ALG_PBKDF2_SHA256) {
     /* Only PBKDF2 is implemented natively for now without external libs */
@@ -1125,34 +1102,28 @@ c_rest_error_t c_rest_hash_password(const char *password,
     return C_REST_ERROR_OOM;
   rc = c_rest_base64_encode(salt, C_REST_PBKDF2_SALT_LEN, salt_b64,
                             &salt_b64_len);
-  if (rc != C_REST_OK) {
-    C_REST_FREE((void *)(salt_b64));
-    return rc;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   salt_b64[salt_b64_len] = '\0';
 
   rc = c_rest_base64_encode(hash, C_REST_PBKDF2_HASH_LEN, NULL, &hash_b64_len);
-  if (rc != C_REST_OK) {
-    C_REST_FREE((void *)(salt_b64));
-    return rc;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   if (C_REST_MALLOC(hash_b64_len + 1, &hash_b64) != 0) {
-    C_REST_FREE(salt_b64);
-    return C_REST_ERROR_OOM;
+    rc = C_REST_ERROR_OOM;
+    goto cleanup;
   }
   rc = c_rest_base64_encode(hash, C_REST_PBKDF2_HASH_LEN, hash_b64,
                             &hash_b64_len);
-  if (rc != C_REST_OK) {
-    C_REST_FREE((void *)(salt_b64));
-    C_REST_FREE((void *)(hash_b64));
-    return rc;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   hash_b64[hash_b64_len] = '\0';
 
   /* Format: $pbkdf2-sha256$i=100000$<salt_b64>$<hash_b64> */
   out_len =
       20 + 20 + salt_b64_len + 1 + hash_b64_len + 1; /* safe overestimate */
   if (C_REST_MALLOC(out_len, out_hash) != 0) {
+    rc = C_REST_ERROR_OOM;
     goto cleanup;
   }
 
@@ -1167,12 +1138,12 @@ c_rest_error_t c_rest_hash_password(const char *password,
           CAST_SIZE_T(C_REST_PBKDF2_ITERATIONS), salt_b64, hash_b64);
 #endif
 
-  res = C_REST_OK;
+  rc = C_REST_OK;
 
 cleanup:
   C_REST_FREE((void *)(salt_b64));
   C_REST_FREE((void *)(hash_b64));
-  return res;
+  return rc;
 }
 
 c_rest_error_t c_rest_verify_password(const char *password,

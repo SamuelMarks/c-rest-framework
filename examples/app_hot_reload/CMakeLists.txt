@@ -1,4 +1,1 @@
-add_executable(app_hot_reload main.c)
-target_link_libraries(app_hot_reload PRIVATE c-rest-framework)
-c_rest_configure_target(app_hot_reload)
-c_rest_copy_runtime_dlls(app_hot_reload)
+c_rest_add_example(app_hot_reload main.c)

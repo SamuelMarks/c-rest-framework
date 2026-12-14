@@ -130,7 +130,11 @@ basic_init(c_rest_parser_context *ctx,
   return C_REST_OK;
 }
 
-#define C_REST_MAX_PARSER_BUF_SIZE ((size_t)65536)
+#if defined(__I86__) || defined(_M_I86)
+#define C_REST_MAX_PARSER_BUF_SIZE ((size_t)16384U)
+#else
+#define C_REST_MAX_PARSER_BUF_SIZE ((size_t)65536UL)
+#endif
 
 static NO_DISCARD c_rest_error_t append_buf(struct basic_parser_state *st,
                                             char c, int is_key) {

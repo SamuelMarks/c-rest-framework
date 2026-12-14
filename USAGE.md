@@ -28,7 +28,8 @@ You can choose a specific backend for TLS/SSL and cryptographic hashing. (Only o
 
 ### Dependencies & Integration
 - **`C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION`** (`OFF` by default): Enable integration with `c-multiplatform` for event-driven asynchronous reactor execution.
-- **`C_REST_FRAMEWORK_FETCH_CAH`** (`OFF` by default): Automatically fetch `c-abstract-http` from GitHub during the CMake configure step (useful if not using `vcpkg`).
+- **`C_REST_FRAMEWORK_FETCH_CAH`** (`ON` by default): Resolve `c-abstract-http` from `../c-abstract-http` first, falling back to GitHub (`master`).
+- **`C_REST_FRAMEWORK_FETCH_C_FS`** (`ON` by default): Resolve `c-fs` from `../c-fs` first, falling back to GitHub (`master`).
 - **`C_REST_FRAMEWORK_ENABLE_RESPONSE_COMPRESSION_GZIP_BROTLI`** (`ON` by default): Enable Response Compression (Gzip and Brotli) capabilities via zlib and brotli.
 
 ## 2. Response Compression (Gzip / Brotli)
@@ -53,7 +54,7 @@ void compress_example(void) {
     }
 }
 ```
-- **`C_REST_FRAMEWORK_FETCH_C_ORM`** (`OFF` by default): Automatically fetch `c-orm` from GitHub.
+- **`C_REST_FRAMEWORK_FETCH_C_ORM`** (`ON` by default): Resolve `c-orm` from `../c-orm` first, falling back to GitHub (`master`).
 - **`TRY_SYS_LIB`** (`ON` by default): If dependencies are not found via `vcpkg`, fallback to searching system-installed packages.
 
 ---
@@ -184,8 +185,6 @@ void setup_user_routes(c_rest_router *router, struct c_rest_context *ctx) {
 ## 6. Serving OpenAPI and Swagger UI
 
 The framework has built-in support for generating and serving `openapi.json` specifications, as well as a fully interactive Swagger UI documentation portal.
-
-To use this feature, add `C_REST_FRAMEWORK_FETCH_CDD_C=ON` during your CMake configure step.
 
 ```c
 #include "c_rest_openapi.h"

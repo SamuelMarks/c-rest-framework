@@ -63,9 +63,49 @@ message_passing_init(struct c_rest_context *ctx) {
   return C_REST_OK;
 }
 
+static NO_DISCARD c_rest_error_t mp_close_sock(struct c_rest_context *ctx,
+                                               c_rest_socket_t sock) {
+#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
+  if (ctx->cm_env) {
+    return cm_socket_close(ctx->cm_env, sock);
+  }
+#else
+  (void)ctx;
+#endif
+  return c_rest_socket_close(sock);
+}
+
+static NO_DISCARD c_rest_error_t mp_drain_queue(struct c_rest_context *ctx,
+                                                c_rest_ts_queue *queue) {
+  c_rest_error_t err_rc = C_REST_OK;
+  c_rest_error_t rc = C_REST_OK;
+  c_rest_ts_queue_node *node = queue->head;
+  c_rest_ts_queue_node *next;
+  while (node) {
+    struct mp_conn_msg *m = (struct mp_conn_msg *)node->data;
+    next = node->next;
+    rc = mp_close_sock(ctx, m->client_sock);
+    if (rc != C_REST_OK) {
+      err_rc = rc;
+      goto mp_drain_free_msg;
+    }
+  mp_drain_free_msg:
+    ctx->allocator.free_cb(m);
+    C_REST_FREE((void *)(node));
+    node = next;
+  }
+  queue->head = NULL;
+  queue->tail = NULL;
+  queue->size = 0;
+  if (err_rc != C_REST_OK)
+    return err_rc;
+  return rc;
+}
+
 static NO_DISCARD c_rest_error_t
 message_passing_destroy(struct c_rest_context *ctx) {
-  c_rest_error_t rc;
+  c_rest_error_t err_rc = C_REST_OK;
+  c_rest_error_t rc = C_REST_OK;
   struct message_passing_state *state;
 
   if (!ctx || !ctx->internal_state)
@@ -74,24 +114,16 @@ message_passing_destroy(struct c_rest_context *ctx) {
   state = (struct message_passing_state *)ctx->internal_state;
 
   if (state->server_sock != C_REST_INVALID_SOCKET) {
-#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
-    if (ctx->cm_env) {
-      rc = cm_socket_close(ctx->cm_env, state->server_sock);
-      if (rc != C_REST_OK)
-        return rc;
-    } else {
-      rc = c_rest_socket_close(state->server_sock);
-      if (rc != C_REST_OK)
-        return rc;
-    }
-#else
-    rc = c_rest_socket_close(state->server_sock);
-    if (rc != C_REST_OK)
-      return rc;
-#endif
+    c_rest_socket_t sock_to_close = state->server_sock;
     state->server_sock = C_REST_INVALID_SOCKET;
+    rc = mp_close_sock(ctx, sock_to_close);
+    if (rc != C_REST_OK) {
+      err_rc = rc;
+      goto mp_destroy_free;
+    }
   }
 
+mp_destroy_free:
   ctx->allocator.free_cb(state);
   ctx->internal_state = NULL;
 
@@ -100,12 +132,14 @@ message_passing_destroy(struct c_rest_context *ctx) {
     if (rc != C_REST_OK)
       return rc;
   }
-  return C_REST_OK;
+  if (err_rc != C_REST_OK)
+    return err_rc;
+  return rc;
 }
 
 static NO_DISCARD c_rest_error_t
 message_passing_run(struct c_rest_context *ctx) {
-  c_rest_error_t rc;
+  c_rest_error_t rc = C_REST_OK;
   struct message_passing_state *state;
   if (!ctx || !ctx->internal_state)
     return C_REST_ERROR_INVALID_ARG;
@@ -116,7 +150,7 @@ message_passing_run(struct c_rest_context *ctx) {
   if (ctx->logger.log_cb) {
     rc = ctx->logger.log_cb("MESSAGE_PASSING modality run started");
     if (rc != C_REST_OK)
-      return rc;
+      goto mp_run_cleanup;
   }
 
   if (state->server_sock == C_REST_INVALID_SOCKET &&
@@ -126,7 +160,7 @@ message_passing_run(struct c_rest_context *ctx) {
     if (ctx->cm_env) {
       rc = cm_socket_create(ctx->cm_env, &state->server_sock);
       if (rc != C_REST_OK)
-        return rc;
+        goto mp_run_cleanup;
       rc = cm_socket_bind(ctx->cm_env, state->server_sock, addr,
                           ctx->listen_port);
       if (rc != C_REST_OK) {
@@ -134,9 +168,11 @@ message_passing_run(struct c_rest_context *ctx) {
         c_rest_error_t cl_rc;
         state->server_sock = C_REST_INVALID_SOCKET;
         cl_rc = cm_socket_close(ctx->cm_env, sock_to_close);
-        if (cl_rc != C_REST_OK)
+        if (cl_rc != C_REST_OK) {
+          state->is_running = 0;
           return cl_rc;
-        return rc;
+        }
+        goto mp_run_cleanup;
       }
       rc = cm_socket_listen(ctx->cm_env, state->server_sock, 128);
       if (rc != C_REST_OK) {
@@ -144,25 +180,29 @@ message_passing_run(struct c_rest_context *ctx) {
         c_rest_error_t cl_rc;
         state->server_sock = C_REST_INVALID_SOCKET;
         cl_rc = cm_socket_close(ctx->cm_env, sock_to_close);
-        if (cl_rc != C_REST_OK)
+        if (cl_rc != C_REST_OK) {
+          state->is_running = 0;
           return cl_rc;
-        return rc;
+        }
+        goto mp_run_cleanup;
       }
     } else
 #endif
     {
       rc = c_rest_socket_create(&state->server_sock);
       if (rc != C_REST_OK)
-        return rc;
+        goto mp_run_cleanup;
       rc = c_rest_socket_bind(state->server_sock, addr, ctx->listen_port);
       if (rc != C_REST_OK) {
         c_rest_socket_t sock_to_close = state->server_sock;
         c_rest_error_t cl_rc;
         state->server_sock = C_REST_INVALID_SOCKET;
         cl_rc = c_rest_socket_close(sock_to_close);
-        if (cl_rc != C_REST_OK)
+        if (cl_rc != C_REST_OK) {
+          state->is_running = 0;
           return cl_rc;
-        return rc;
+        }
+        goto mp_run_cleanup;
       }
       rc = c_rest_socket_listen(state->server_sock, 128);
       if (rc != C_REST_OK) {
@@ -170,18 +210,21 @@ message_passing_run(struct c_rest_context *ctx) {
         c_rest_error_t cl_rc;
         state->server_sock = C_REST_INVALID_SOCKET;
         cl_rc = c_rest_socket_close(sock_to_close);
-        if (cl_rc != C_REST_OK)
+        if (cl_rc != C_REST_OK) {
+          state->is_running = 0;
           return cl_rc;
-        return rc;
+        }
+        goto mp_run_cleanup;
       }
     }
   }
 
   if (state->server_sock != C_REST_INVALID_SOCKET) {
     c_rest_ts_queue queue;
+    c_rest_error_t q_err = C_REST_OK;
     rc = c_rest_ts_queue_init(&queue);
     if (rc != C_REST_OK)
-      return rc;
+      goto mp_run_cleanup;
 
     while (state->is_running) {
       c_rest_socket_t client_sock = C_REST_INVALID_SOCKET;
@@ -200,81 +243,51 @@ message_passing_run(struct c_rest_context *ctx) {
       if (client_sock != C_REST_INVALID_SOCKET) {
         struct mp_conn_msg *msg = NULL;
         void *popped = NULL;
-        c_rest_error_t h_rc;
-        c_rest_error_t cl_rc;
         c_rest_socket_t sock_for_conn;
         msg = (struct mp_conn_msg *)ctx->allocator.malloc_cb(
             sizeof(struct mp_conn_msg));
         if (!msg) {
-          c_rest_error_t sc_rc;
-          c_rest_error_t qd_rc;
-          sc_rc = c_rest_socket_close(client_sock);
-          if (sc_rc != C_REST_OK) {
-            goto mp_oom_destroy_q;
+          q_err = C_REST_ERROR_OOM;
+          rc = mp_close_sock(ctx, client_sock);
+          if (rc != C_REST_OK) {
+            q_err = rc;
+            goto mp_queue_cleanup;
           }
-        mp_oom_destroy_q:;
-          qd_rc = c_rest_ts_queue_destroy(&queue, NULL);
-          if (sc_rc != C_REST_OK)
-            return sc_rc;
-          if (qd_rc != C_REST_OK)
-            return qd_rc;
-          return C_REST_ERROR_OOM;
+          goto mp_queue_cleanup;
         }
         msg->ctx = ctx;
         msg->client_sock = client_sock;
         rc = c_rest_ts_queue_push(&queue, msg);
         if (rc != C_REST_OK) {
-          c_rest_error_t sc_rc;
-          c_rest_error_t qd_rc;
           ctx->allocator.free_cb(msg);
-          sc_rc = c_rest_socket_close(client_sock);
-          if (sc_rc != C_REST_OK) {
-            goto mp_push_destroy_q;
+          q_err = mp_close_sock(ctx, client_sock);
+          if (q_err != C_REST_OK) {
+            goto mp_queue_cleanup;
           }
-        mp_push_destroy_q:;
-          qd_rc = c_rest_ts_queue_destroy(&queue, NULL);
-          if (sc_rc != C_REST_OK)
-            return sc_rc;
-          if (qd_rc != C_REST_OK)
-            return qd_rc;
-          return rc;
+          q_err = rc;
+          goto mp_queue_cleanup;
         }
         rc = c_rest_ts_queue_pop(&queue, &popped);
         if (rc != C_REST_OK) {
-          c_rest_error_t qd_rc =
-              c_rest_ts_queue_destroy(&queue, ctx->allocator.free_cb);
-          if (qd_rc != C_REST_OK)
-            return qd_rc;
-          return rc;
+          q_err = rc;
+          goto mp_queue_cleanup;
         }
         msg = (struct mp_conn_msg *)popped;
         sock_for_conn = msg->client_sock;
         ctx->allocator.free_cb(msg);
-        h_rc = c_rest_handle_connection(ctx, sock_for_conn);
-        if (h_rc != C_REST_OK) {
+        rc = c_rest_handle_connection(ctx, sock_for_conn);
+        if (rc != C_REST_OK) {
+          q_err = rc;
           goto mp_close_client;
         }
       mp_close_client:;
-#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
-        if (ctx->cm_env) {
-          cl_rc = cm_socket_close(ctx->cm_env, sock_for_conn);
-        } else {
-          cl_rc = c_rest_socket_close(sock_for_conn);
+        rc = mp_close_sock(ctx, sock_for_conn);
+        if (rc != C_REST_OK) {
+          q_err = rc;
+          goto mp_queue_cleanup;
         }
-#else
-        cl_rc = c_rest_socket_close(sock_for_conn);
-#endif
-        if (cl_rc != C_REST_OK) {
-          c_rest_error_t qd_rc = c_rest_ts_queue_destroy(&queue, NULL);
-          if (qd_rc != C_REST_OK)
-            return qd_rc;
-          return cl_rc;
-        }
-        if (h_rc != C_REST_OK) {
-          c_rest_error_t qd_rc = c_rest_ts_queue_destroy(&queue, NULL);
-          if (qd_rc != C_REST_OK)
-            return qd_rc;
-          return h_rc;
+        if (q_err != C_REST_OK) {
+          goto mp_queue_cleanup;
         }
       }
     }
@@ -282,14 +295,26 @@ message_passing_run(struct c_rest_context *ctx) {
 
     rc = c_rest_ts_queue_close(&queue);
     if (rc != C_REST_OK) {
-      c_rest_error_t qd_rc = c_rest_ts_queue_destroy(&queue, NULL);
-      if (qd_rc != C_REST_OK)
-        return qd_rc;
+      q_err = rc;
+      goto mp_queue_cleanup;
+    }
+
+  mp_queue_cleanup:;
+    rc = mp_drain_queue(ctx, &queue);
+    if (rc != C_REST_OK) {
+      q_err = rc;
+      goto mp_destroy_queue;
+    }
+  mp_destroy_queue:
+    rc = c_rest_ts_queue_destroy(&queue, NULL);
+    if (rc != C_REST_OK) {
+      state->is_running = 0;
       return rc;
     }
-    rc = c_rest_ts_queue_destroy(&queue, NULL);
-    if (rc != C_REST_OK)
-      return rc;
+    if (q_err != C_REST_OK) {
+      state->is_running = 0;
+      return q_err;
+    }
   }
 
   state->is_running = 0;
@@ -301,6 +326,10 @@ message_passing_run(struct c_rest_context *ctx) {
   }
 
   return C_REST_OK;
+
+mp_run_cleanup:
+  state->is_running = 0;
+  return rc;
 }
 
 static NO_DISCARD c_rest_error_t
@@ -312,22 +341,11 @@ message_passing_stop(struct c_rest_context *ctx) {
   state = (struct message_passing_state *)ctx->internal_state;
   state->is_running = 0;
   if (state->server_sock != C_REST_INVALID_SOCKET) {
-#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
-    if (ctx->cm_env) {
-      rc = cm_socket_close(ctx->cm_env, state->server_sock);
-      if (rc != C_REST_OK)
-        return rc;
-    } else {
-      rc = c_rest_socket_close(state->server_sock);
-      if (rc != C_REST_OK)
-        return rc;
-    }
-#else
-    rc = c_rest_socket_close(state->server_sock);
+    c_rest_socket_t sock_to_close = state->server_sock;
+    state->server_sock = C_REST_INVALID_SOCKET;
+    rc = mp_close_sock(ctx, sock_to_close);
     if (rc != C_REST_OK)
       return rc;
-#endif
-    state->server_sock = C_REST_INVALID_SOCKET;
   }
   if (ctx->logger.log_cb) {
     rc = ctx->logger.log_cb("MESSAGE_PASSING modality stopped");

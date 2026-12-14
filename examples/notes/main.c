@@ -138,9 +138,11 @@ cleanup:
     if (rc != C_REST_OK)
       exit_code = 1;
   }
-  rc = c_rest_destroy(ctx);
-  if (rc != C_REST_OK)
-    exit_code = 1;
+  if (ctx) {
+    rc = c_rest_destroy(ctx);
+    if (rc != C_REST_OK)
+      exit_code = 1;
+  }
 
   return exit_code;
 }

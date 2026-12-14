@@ -87,7 +87,7 @@ c_rest_error_t mock_c_rest_socket_accept(c_rest_socket_t server,
   if (g_mock_socket_fail == 4)
     return C_REST_ERROR_GENERIC;
   if (((unsigned int)(g_mock_socket_fail - 5) <= 2U) |
-      ((unsigned int)(g_mock_socket_fail - 11) <= 6U)) {
+      ((unsigned int)(g_mock_socket_fail - 11) <= 7U)) {
     g_mock_socket_fail += 100;
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
     {
@@ -111,7 +111,7 @@ c_rest_error_t mock_c_rest_socket_accept(c_rest_socket_t server,
 
 c_rest_error_t mock_c_rest_ts_queue_pop(struct c_rest_ts_queue *queue,
                                         void **out_data) {
-  if (g_mock_socket_fail == 117)
+  if ((g_mock_socket_fail == 117) | (g_mock_socket_fail == 118))
     return C_REST_ERROR_GENERIC;
   return c_rest_ts_queue_pop(queue, out_data);
 }
@@ -139,12 +139,15 @@ c_rest_error_t mock_c_rest_thread_create(c_rest_thread_t *thread,
 }
 
 c_rest_error_t mock_c_rest_socket_close(c_rest_socket_t sock) {
+  if ((g_mock_socket_fail == 1002) | (g_mock_socket_fail == 1003)) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_socket_close(sock));
+  }
   if ((g_mock_socket_fail == 6) | (g_mock_socket_fail == 106) |
-      (g_mock_socket_fail == 108) | (g_mock_socket_fail == 1002) |
-      (g_mock_socket_fail == 1003))
+      (g_mock_socket_fail == 108))
     return C_REST_ERROR_GENERIC;
   if ((g_mock_socket_fail == 107) |
-      ((unsigned int)(g_mock_socket_fail - 114) <= 2U))
+      ((unsigned int)(g_mock_socket_fail - 114) <= 3U))
     return C_REST_OK;
 
   return c_rest_socket_close(sock);
@@ -443,8 +446,10 @@ c_rest_error_t crf_seam_mem_unlock(c_rest_mutex_t m) {
 }
 
 c_rest_error_t crf_seam_mem_destroy(c_rest_mutex_t m) {
-  if (g_mock_mem_fail == 11)
-    return C_REST_ERROR_GENERIC;
+  if (g_mock_mem_fail == 11) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_mutex_destroy(m));
+  }
   return c_rest_mutex_destroy(m);
 }
 
@@ -481,14 +486,18 @@ c_rest_error_t crf_seam_rl_hashmap_destroy(struct c_rest_hashmap *m,
                                            c_rest_error_t (*f)(void *)) {
   unsigned int code = (unsigned int)g_mock_rate_limit_fail & 31U;
   if (((1UL << code) & ((1UL << 2) | (1UL << 9) | (1UL << 10) | (1UL << 12))) !=
-      0UL)
-    return C_REST_ERROR_GENERIC;
+      0UL) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_hashmap_destroy(m, f));
+  }
   return c_rest_hashmap_destroy(m, f);
 }
 
 c_rest_error_t crf_seam_rl_mutex_destroy(c_rest_mutex_t m) {
-  if (g_mock_rate_limit_fail == 11)
-    return C_REST_ERROR_GENERIC;
+  if (g_mock_rate_limit_fail == 11) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_mutex_destroy(m));
+  }
   return c_rest_mutex_destroy(m);
 }
 
@@ -499,8 +508,10 @@ c_rest_error_t crf_seam_tsq_cond_create(c_rest_cond_t *c) {
 }
 
 c_rest_error_t crf_seam_tsq_mutex_destroy(c_rest_mutex_t m) {
-  if ((g_mock_tsq_fail == 2) | (g_mock_tsq_fail == 13))
-    return C_REST_ERROR_GENERIC;
+  if ((g_mock_tsq_fail == 2) | (g_mock_tsq_fail == 13)) {
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_mutex_destroy(m));
+  }
   return c_rest_mutex_destroy(m);
 }
 

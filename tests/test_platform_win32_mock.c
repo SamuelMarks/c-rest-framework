@@ -51,6 +51,7 @@ static int g_closesocket_fail = 0;
 static int g_recv_fail = 0;
 static int g_send_fail = 0;
 static int g_event_create_count = 0;
+static int g_event_create_fail = 0;
 static int g_wait_fail = 0;
 static int g_search_path_fail = 0;
 static int g_create_proc_fail = 0;
@@ -127,6 +128,8 @@ HANDLE CreateEventA(void *lpEventAttributes, int bManualReset,
                     int bInitialState, const char *lpName) {
   g_mock_win32_dummy += (int)(size_t)lpEventAttributes + bManualReset +
                         bInitialState + (int)(size_t)lpName;
+  if (g_event_create_fail)
+    return NULL;
   return (HANDLE)(size_t)(++g_event_create_count + 200);
 }
 
@@ -466,6 +469,12 @@ TEST test_win32_cond_ops(void) {
   rc = win32_c_rest_cond_create(&cond);
   ASSERT_EQ(C_REST_ERROR_GENERIC, rc);
   g_crf_malloc_hook = NULL;
+
+  g_event_create_fail = 1;
+  rc = win32_c_rest_cond_create(&cond);
+  ASSERT_EQ(C_REST_ERROR_GENERIC, rc);
+  ASSERT_EQ((c_rest_cond_t)0, cond);
+  g_event_create_fail = 0;
 
   g_event_create_count = 0;
   rc = win32_c_rest_cond_create(&cond);

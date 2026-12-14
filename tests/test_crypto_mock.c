@@ -126,7 +126,7 @@ TEST test_crypto_error_branches(void) {
             c_rest_hash_password("pwd", C_REST_HASH_ALG_PBKDF2_SHA256, &hash));
 
   g_mock_malloc_fail_size = 110;
-  ASSERT_EQ(C_REST_ERROR_GENERIC,
+  ASSERT_EQ(C_REST_ERROR_OOM,
             c_rest_hash_password("pwd", C_REST_HASH_ALG_PBKDF2_SHA256, &hash));
   reset_mocks(NULL);
 

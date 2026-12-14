@@ -96,50 +96,75 @@ static NO_DISCARD c_rest_error_t multi_thread_init(struct c_rest_context *ctx) {
 }
 
 static NO_DISCARD c_rest_error_t
+join_all_workers(struct multi_thread_state *state) {
+  c_rest_error_t err_rc = C_REST_OK;
+  c_rest_error_t rc = C_REST_OK;
+  int i;
+  int count = state->worker_count;
+  state->worker_count = 0;
+  if (state->workers) {
+    for (i = 0; i < count; i++) {
+      c_rest_thread_t th = state->workers[i];
+      state->workers[i] = (c_rest_thread_t)0;
+      if (th) {
+        rc = c_rest_thread_join(th);
+        if (rc != C_REST_OK) {
+          err_rc = rc;
+        }
+      }
+    }
+  }
+  if (err_rc != C_REST_OK)
+    return err_rc;
+  return rc;
+}
+
+static NO_DISCARD c_rest_error_t
 multi_thread_destroy(struct c_rest_context *ctx) {
   struct multi_thread_state *state;
-  c_rest_error_t rc;
-  int i;
+  c_rest_error_t err_rc = C_REST_OK;
+  c_rest_error_t rc = C_REST_OK;
   if (!ctx || !ctx->internal_state) {
     return C_REST_ERROR_INVALID_ARG;
   }
 
   state = (struct multi_thread_state *)ctx->internal_state;
-
-  if (state->workers) {
-    for (i = 0; i < state->worker_count; i++) {
-      if (state->workers[i]) {
-        rc = c_rest_thread_join(state->workers[i]);
-        if (rc != C_REST_OK)
-          return rc;
-        state->workers[i] = (c_rest_thread_t)0;
-      }
-    }
-    state->worker_count = 0;
-  }
+  state->is_running = 0;
 
   if (state->server_sock != C_REST_INVALID_SOCKET) {
+    c_rest_socket_t sock_to_close = state->server_sock;
+    state->server_sock = C_REST_INVALID_SOCKET;
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
     if (ctx->cm_env) {
-      rc = cm_socket_close(ctx->cm_env, state->server_sock);
-    } else {
-      rc = c_rest_socket_close(state->server_sock);
+      rc = cm_socket_close(ctx->cm_env, sock_to_close);
       if (rc != C_REST_OK) {
-        return rc;
+        err_rc = rc;
+        goto mt_destroy_workers;
+      }
+    } else {
+      rc = c_rest_socket_close(sock_to_close);
+      if (rc != C_REST_OK) {
+        err_rc = rc;
+        goto mt_destroy_workers;
       }
     }
 #else
-    rc = c_rest_socket_close(state->server_sock);
+    rc = c_rest_socket_close(sock_to_close);
     if (rc != C_REST_OK) {
-      return rc;
+      err_rc = rc;
+      goto mt_destroy_workers;
     }
-
-#endif
-#if defined(_WIN32)
-    state->server_sock = C_REST_INVALID_SOCKET;
 #endif
   }
 
+mt_destroy_workers:;
+  rc = join_all_workers(state);
+  if (rc != C_REST_OK) {
+    err_rc = rc;
+    goto mt_destroy_free;
+  }
+
+mt_destroy_free:
   ctx->allocator.free_cb(state->workers);
   ctx->allocator.free_cb(state);
   ctx->internal_state = NULL;
@@ -155,7 +180,10 @@ multi_thread_destroy(struct c_rest_context *ctx) {
     }
   }
 
-  return C_REST_OK;
+  if (err_rc != C_REST_OK) {
+    return err_rc;
+  }
+  return rc;
 }
 
 struct connection_worker_args {
@@ -209,7 +237,8 @@ worker_close_sock:;
 
 static NO_DISCARD c_rest_error_t multi_thread_run(struct c_rest_context *ctx) {
   struct multi_thread_state *state;
-  c_rest_error_t rc;
+  c_rest_error_t err_rc = C_REST_OK;
+  c_rest_error_t rc = C_REST_OK;
   if (!ctx || !ctx->internal_state) {
     return C_REST_ERROR_INVALID_ARG;
   }
@@ -225,7 +254,8 @@ static NO_DISCARD c_rest_error_t multi_thread_run(struct c_rest_context *ctx) {
   if (ctx->logger.log_cb) {
     rc = ctx->logger.log_cb("MULTI_THREAD modality run started");
     if (rc != C_REST_OK) {
-      return rc;
+      err_rc = rc;
+      goto mt_run_cleanup;
     }
   }
 #endif
@@ -234,111 +264,146 @@ static NO_DISCARD c_rest_error_t multi_thread_run(struct c_rest_context *ctx) {
     rc = c_rest_socket_create(&state->server_sock);
     if (rc != C_REST_OK) {
       fprintf(stderr, "MULTI_THREAD: Failed to create socket\n");
-      return rc;
+      err_rc = rc;
+      goto mt_run_cleanup;
     }
 
     rc = c_rest_socket_bind(state->server_sock, ctx->listen_address,
                             ctx->listen_port);
     if (rc != C_REST_OK) {
+      c_rest_socket_t sock_to_close = state->server_sock;
       fprintf(stderr, "MULTI_THREAD: Failed to bind socket to %s:%d\n",
               ctx->listen_address, ctx->listen_port);
-      {
-        c_rest_error_t close_rc = c_rest_socket_close(state->server_sock);
-        if (close_rc != C_REST_OK) {
-          return close_rc;
-        }
-      }
       state->server_sock = C_REST_INVALID_SOCKET;
-      return rc;
+      err_rc = c_rest_socket_close(sock_to_close);
+      if (err_rc != C_REST_OK) {
+        goto mt_run_cleanup;
+      }
+      err_rc = rc;
+      goto mt_run_cleanup;
     }
 
     rc = c_rest_socket_listen(state->server_sock, 128);
     if (rc != C_REST_OK) {
+      c_rest_socket_t sock_to_close = state->server_sock;
       fprintf(stderr, "MULTI_THREAD: Failed to listen on socket\n");
-      {
-        c_rest_error_t close_rc = c_rest_socket_close(state->server_sock);
-        if (close_rc != C_REST_OK) {
-          return close_rc;
-        }
-      }
       state->server_sock = C_REST_INVALID_SOCKET;
-      return rc;
+      err_rc = c_rest_socket_close(sock_to_close);
+      if (err_rc != C_REST_OK) {
+        goto mt_run_cleanup;
+      }
+      err_rc = rc;
+      goto mt_run_cleanup;
     }
   }
 
   /* Thread-per-connection conceptual implementation */
   while (state->is_running) {
     c_rest_socket_t client_sock;
-    c_rest_error_t res = C_REST_ERROR_GENERIC;
 
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
     if (ctx->cm_env) {
-      if (cm_socket_accept(ctx->cm_env, state->server_sock, &client_sock) ==
-          0) {
-        res = C_REST_OK;
-      }
+      rc = cm_socket_accept(ctx->cm_env, state->server_sock, &client_sock);
     } else {
-      res = c_rest_socket_accept(state->server_sock, &client_sock);
+      rc = c_rest_socket_accept(state->server_sock, &client_sock);
     }
 #else
-    res = c_rest_socket_accept(state->server_sock, &client_sock);
+    rc = c_rest_socket_accept(state->server_sock, &client_sock);
 #endif
 
-    if (res != C_REST_OK) {
+    if (rc != C_REST_OK) {
       if (!state->is_running)
         continue;
-      return res;
+      err_rc = rc;
+      goto mt_run_cleanup;
     }
 
     if (client_sock != C_REST_INVALID_SOCKET) {
       c_rest_thread_t thread_handle = (c_rest_thread_t)0;
-      struct connection_worker_args *wargs =
-          (struct connection_worker_args *)ctx->allocator.malloc_cb(
-              sizeof(struct connection_worker_args));
+      struct connection_worker_args *wargs;
+      if (state->workers && state->worker_count >= 64) {
+        rc = join_all_workers(state);
+        if (rc != C_REST_OK) {
+#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
+          if (ctx->cm_env) {
+            err_rc = cm_socket_close(ctx->cm_env, client_sock);
+          } else {
+            err_rc = c_rest_socket_close(client_sock);
+          }
+#else
+          err_rc = c_rest_socket_close(client_sock);
+#endif
+          if (err_rc != C_REST_OK) {
+            goto mt_run_cleanup;
+          }
+          err_rc = rc;
+          goto mt_run_cleanup;
+        }
+      }
+      wargs = (struct connection_worker_args *)ctx->allocator.malloc_cb(
+          sizeof(struct connection_worker_args));
       if (wargs) {
         wargs->ctx = ctx;
         wargs->client_sock = client_sock;
         wargs->free_cb = ctx->allocator.free_cb;
         rc = c_rest_thread_create(&thread_handle, worker_thread, wargs);
         if (rc != C_REST_OK) {
-          c_rest_error_t close_rc;
           fprintf(stderr, "MULTI_THREAD: Failed to create thread\n");
           if (ctx->allocator.free_cb) {
             ctx->allocator.free_cb(wargs);
           } else {
             C_REST_FREE((void *)(wargs));
           }
-          close_rc = c_rest_socket_close(client_sock);
-          if (close_rc != C_REST_OK)
-            return close_rc;
-          return rc;
+#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
+          if (ctx->cm_env) {
+            err_rc = cm_socket_close(ctx->cm_env, client_sock);
+          } else {
+            err_rc = c_rest_socket_close(client_sock);
+          }
+#else
+          err_rc = c_rest_socket_close(client_sock);
+#endif
+          if (err_rc != C_REST_OK) {
+            goto mt_run_cleanup;
+          }
+          err_rc = rc;
+          goto mt_run_cleanup;
         }
-        if (state->workers && state->worker_count < 64) {
+        if (state->workers) {
           state->workers[state->worker_count++] = thread_handle;
         }
       } else {
+#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
+        if (ctx->cm_env) {
+          rc = cm_socket_close(ctx->cm_env, client_sock);
+        } else {
+          rc = c_rest_socket_close(client_sock);
+        }
+#else
         rc = c_rest_socket_close(client_sock);
-        if (rc != C_REST_OK)
-          return rc;
+#endif
+        if (rc != C_REST_OK) {
+          err_rc = rc;
+          goto mt_run_cleanup;
+        }
       }
     } else {
       break;
     }
   }
 
+mt_run_cleanup:
   state->is_running = 0;
 
-  if (state->workers) {
-    int i;
-    for (i = 0; i < state->worker_count; i++) {
-      if (state->workers[i]) {
-        rc = c_rest_thread_join(state->workers[i]);
-        if (rc != C_REST_OK)
-          return rc;
-        state->workers[i] = (c_rest_thread_t)0;
-      }
-    }
-    state->worker_count = 0;
+  rc = join_all_workers(state);
+  if (rc != C_REST_OK) {
+    if (err_rc != C_REST_OK)
+      return err_rc;
+    return rc;
+  }
+
+  if (err_rc != C_REST_OK) {
+    return err_rc;
   }
 
   /* OpenSSL < 1.1.0 requires locking callbacks for multithreading.
@@ -351,16 +416,16 @@ static NO_DISCARD c_rest_error_t multi_thread_run(struct c_rest_context *ctx) {
     if (rc != C_REST_OK) {
       return rc;
     }
-
 #endif
   }
 
-  return C_REST_OK;
+  return rc;
 }
 
 static NO_DISCARD c_rest_error_t multi_thread_stop(struct c_rest_context *ctx) {
   struct multi_thread_state *state;
-  c_rest_error_t rc;
+  c_rest_error_t err_rc = C_REST_OK;
+  c_rest_error_t rc = C_REST_OK;
   if (!ctx || !ctx->internal_state) {
     return C_REST_ERROR_GENERIC;
   }
@@ -368,39 +433,42 @@ static NO_DISCARD c_rest_error_t multi_thread_stop(struct c_rest_context *ctx) {
   state = (struct multi_thread_state *)ctx->internal_state;
   state->is_running = 0;
 
-  if (state->workers) {
-    int i;
-    for (i = 0; i < state->worker_count; i++) {
-      if (state->workers[i]) {
-        rc = c_rest_thread_join(state->workers[i]);
-        if (rc != C_REST_OK)
-          return rc;
-        state->workers[i] = (c_rest_thread_t)0;
-      }
-    }
-    state->worker_count = 0;
-  }
-
   if (state->server_sock != C_REST_INVALID_SOCKET) {
+    c_rest_socket_t sock_to_close = state->server_sock;
+    state->server_sock = C_REST_INVALID_SOCKET;
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
     if (ctx->cm_env) {
-      rc = cm_socket_close(ctx->cm_env, state->server_sock);
-    } else {
-      rc = c_rest_socket_close(state->server_sock);
+      rc = cm_socket_close(ctx->cm_env, sock_to_close);
       if (rc != C_REST_OK) {
-        return rc;
+        err_rc = rc;
+        goto mt_stop_workers;
+      }
+    } else {
+      rc = c_rest_socket_close(sock_to_close);
+      if (rc != C_REST_OK) {
+        err_rc = rc;
+        goto mt_stop_workers;
       }
     }
 #else
-    rc = c_rest_socket_close(state->server_sock);
+    rc = c_rest_socket_close(sock_to_close);
     if (rc != C_REST_OK) {
-      return rc;
+      err_rc = rc;
+      goto mt_stop_workers;
     }
+#endif
+  }
 
-#endif
-#if defined(_WIN32)
-    state->server_sock = C_REST_INVALID_SOCKET;
-#endif
+mt_stop_workers:;
+  rc = join_all_workers(state);
+  if (rc != C_REST_OK) {
+    if (err_rc != C_REST_OK)
+      return err_rc;
+    return rc;
+  }
+
+  if (err_rc != C_REST_OK) {
+    return err_rc;
   }
 
   if (ctx->logger.log_cb) {
@@ -409,11 +477,10 @@ static NO_DISCARD c_rest_error_t multi_thread_stop(struct c_rest_context *ctx) {
     if (rc != C_REST_OK) {
       return rc;
     }
-
 #endif
   }
 
-  return C_REST_OK;
+  return rc;
 }
 
 const struct c_rest_modality_vtable multi_thread_vtable = {

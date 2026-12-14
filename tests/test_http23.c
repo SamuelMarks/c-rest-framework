@@ -362,7 +362,6 @@ TEST test_http23_errors_and_oom(void) {
     g_mock_req_cleanup_fail = 1;
     ASSERT_NEQ(C_REST_OK, c_rest_http23_ctx_destroy(bctx));
     g_mock_req_cleanup_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_http23_ctx_destroy(bctx));
   }
 
   /* HTTP/3 DATA with method_buf set & path_buf NULL, and hdr_len > 16383 */

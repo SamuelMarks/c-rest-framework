@@ -53,38 +53,49 @@ single_process_init(struct c_rest_context *ctx) {
 
 static NO_DISCARD c_rest_error_t
 single_process_destroy(struct c_rest_context *ctx) {
-  c_rest_error_t rc;
+  c_rest_error_t err_rc = C_REST_OK;
+  c_rest_error_t rc = C_REST_OK;
   if (!ctx)
     return C_REST_ERROR_INVALID_ARG;
   if (ctx->sp_server_sock != C_REST_INVALID_SOCKET) {
+    c_rest_socket_t sock_to_close = ctx->sp_server_sock;
+    ctx->sp_server_sock = C_REST_INVALID_SOCKET;
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
     if (ctx->cm_env) {
-      rc = cm_socket_close(ctx->cm_env, ctx->sp_server_sock);
-      if (rc != C_REST_OK)
-        return rc;
+      rc = cm_socket_close(ctx->cm_env, sock_to_close);
+      if (rc != C_REST_OK) {
+        err_rc = rc;
+        goto sp_destroy_log;
+      }
     } else {
-      rc = CRF_SP_SOCK_CLOSE(ctx->sp_server_sock);
-      if (rc != C_REST_OK)
-        return rc;
+      rc = CRF_SP_SOCK_CLOSE(sock_to_close);
+      if (rc != C_REST_OK) {
+        err_rc = rc;
+        goto sp_destroy_log;
+      }
     }
 #else
-    rc = CRF_SP_SOCK_CLOSE(ctx->sp_server_sock);
-    if (rc != C_REST_OK)
-      return rc;
+    rc = CRF_SP_SOCK_CLOSE(sock_to_close);
+    if (rc != C_REST_OK) {
+      err_rc = rc;
+      goto sp_destroy_log;
+    }
 #endif
-    ctx->sp_server_sock = C_REST_INVALID_SOCKET;
   }
+sp_destroy_log:
   if (ctx->logger.log_cb) {
     rc = ctx->logger.log_cb("SINGLE_PROCESS modality destroyed");
     if (rc != C_REST_OK)
       return rc;
   }
-  return C_REST_OK;
+  if (err_rc != C_REST_OK)
+    return err_rc;
+  return rc;
 }
 
 static NO_DISCARD c_rest_error_t
 single_process_run(struct c_rest_context *ctx) {
-  c_rest_error_t rc;
+  c_rest_error_t rc = C_REST_OK;
   if (!ctx)
     return C_REST_ERROR_INVALID_ARG;
 
@@ -92,7 +103,7 @@ single_process_run(struct c_rest_context *ctx) {
   if (ctx->logger.log_cb) {
     rc = ctx->logger.log_cb("SINGLE_PROCESS modality run started");
     if (rc != C_REST_OK)
-      return rc;
+      goto sp_run_cleanup;
   }
 
   if (ctx->sp_server_sock == C_REST_INVALID_SOCKET &&
@@ -102,7 +113,7 @@ single_process_run(struct c_rest_context *ctx) {
     if (ctx->cm_env) {
       rc = cm_socket_create(ctx->cm_env, &ctx->sp_server_sock);
       if (rc != C_REST_OK)
-        return rc;
+        goto sp_run_cleanup;
       rc = cm_socket_bind(ctx->cm_env, ctx->sp_server_sock, addr,
                           ctx->listen_port);
       if (rc != C_REST_OK) {
@@ -110,9 +121,11 @@ single_process_run(struct c_rest_context *ctx) {
         c_rest_error_t cl_rc;
         ctx->sp_server_sock = C_REST_INVALID_SOCKET;
         cl_rc = cm_socket_close(ctx->cm_env, sock_to_close);
-        if (cl_rc != C_REST_OK)
+        if (cl_rc != C_REST_OK) {
+          ctx->sp_is_running = 0;
           return cl_rc;
-        return rc;
+        }
+        goto sp_run_cleanup;
       }
       rc = cm_socket_listen(ctx->cm_env, ctx->sp_server_sock, 128);
       if (rc != C_REST_OK) {
@@ -120,25 +133,29 @@ single_process_run(struct c_rest_context *ctx) {
         c_rest_error_t cl_rc;
         ctx->sp_server_sock = C_REST_INVALID_SOCKET;
         cl_rc = cm_socket_close(ctx->cm_env, sock_to_close);
-        if (cl_rc != C_REST_OK)
+        if (cl_rc != C_REST_OK) {
+          ctx->sp_is_running = 0;
           return cl_rc;
-        return rc;
+        }
+        goto sp_run_cleanup;
       }
     } else
 #endif
     {
       rc = CRF_SP_SOCK_CREATE(&ctx->sp_server_sock);
       if (rc != C_REST_OK)
-        return rc;
+        goto sp_run_cleanup;
       rc = CRF_SP_SOCK_BIND(ctx->sp_server_sock, addr, ctx->listen_port);
       if (rc != C_REST_OK) {
         c_rest_socket_t sock_to_close = ctx->sp_server_sock;
         c_rest_error_t cl_rc;
         ctx->sp_server_sock = C_REST_INVALID_SOCKET;
         cl_rc = CRF_SP_SOCK_CLOSE(sock_to_close);
-        if (cl_rc != C_REST_OK)
+        if (cl_rc != C_REST_OK) {
+          ctx->sp_is_running = 0;
           return cl_rc;
-        return rc;
+        }
+        goto sp_run_cleanup;
       }
       rc = CRF_SP_SOCK_LISTEN(ctx->sp_server_sock, 128);
       if (rc != C_REST_OK) {
@@ -146,9 +163,11 @@ single_process_run(struct c_rest_context *ctx) {
         c_rest_error_t cl_rc;
         ctx->sp_server_sock = C_REST_INVALID_SOCKET;
         cl_rc = CRF_SP_SOCK_CLOSE(sock_to_close);
-        if (cl_rc != C_REST_OK)
+        if (cl_rc != C_REST_OK) {
+          ctx->sp_is_running = 0;
           return cl_rc;
-        return rc;
+        }
+        goto sp_run_cleanup;
       }
     }
   }
@@ -185,10 +204,14 @@ single_process_run(struct c_rest_context *ctx) {
 #else
         cl_rc = CRF_SP_SOCK_CLOSE(client_sock);
 #endif
-        if (cl_rc != C_REST_OK)
+        if (cl_rc != C_REST_OK) {
+          ctx->sp_is_running = 0;
           return cl_rc;
-        if (h_rc != C_REST_OK)
+        }
+        if (h_rc != C_REST_OK) {
+          ctx->sp_is_running = 0;
           return h_rc;
+        }
       }
     }
   }
@@ -201,6 +224,10 @@ sp_loop_done:
       return rc;
   }
   return C_REST_OK;
+
+sp_run_cleanup:
+  ctx->sp_is_running = 0;
+  return rc;
 }
 
 static NO_DISCARD c_rest_error_t
@@ -210,22 +237,23 @@ single_process_stop(struct c_rest_context *ctx) {
     return C_REST_ERROR_INVALID_ARG;
   ctx->sp_is_running = 0;
   if (ctx->sp_server_sock != C_REST_INVALID_SOCKET) {
+    c_rest_socket_t sock_to_close = ctx->sp_server_sock;
+    ctx->sp_server_sock = C_REST_INVALID_SOCKET;
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
     if (ctx->cm_env) {
-      rc = cm_socket_close(ctx->cm_env, ctx->sp_server_sock);
+      rc = cm_socket_close(ctx->cm_env, sock_to_close);
       if (rc != C_REST_OK)
         return rc;
     } else {
-      rc = CRF_SP_SOCK_CLOSE(ctx->sp_server_sock);
+      rc = CRF_SP_SOCK_CLOSE(sock_to_close);
       if (rc != C_REST_OK)
         return rc;
     }
 #else
-    rc = CRF_SP_SOCK_CLOSE(ctx->sp_server_sock);
+    rc = CRF_SP_SOCK_CLOSE(sock_to_close);
     if (rc != C_REST_OK)
       return rc;
 #endif
-    ctx->sp_server_sock = C_REST_INVALID_SOCKET;
   }
   if (ctx->logger.log_cb) {
     rc = ctx->logger.log_cb("SINGLE_PROCESS modality stopped");
@@ -298,11 +326,12 @@ c_rest_error_t c_rest_init(enum c_rest_modality_type type,
 
   res = get_vtable(type, &vtable);
   if (res != C_REST_OK) {
-    return res;
+    goto init_cleanup;
   }
 
   if (C_REST_MALLOC(sizeof(struct c_rest_context), &ctx) != 0) {
-    return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    res = C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+    goto init_cleanup;
   }
 
   ctx->modality = type;
@@ -317,6 +346,7 @@ c_rest_error_t c_rest_init(enum c_rest_modality_type type,
       NULL; /* No default logger to avoid implicit stdout dependency if not
                desired, but we can allow users to set it later */
   ctx->vtable = vtable;
+  ctx->router = NULL;
   ctx->internal_state = NULL;
   ctx->listen_address = "0.0.0.0";
   ctx->listen_port = 8080;
@@ -342,24 +372,36 @@ c_rest_error_t c_rest_init(enum c_rest_modality_type type,
 #endif
 
   res = ctx->vtable->init(ctx);
-  if (res != 0) {
-    C_REST_FREE((void *)(ctx));
-    return res;
+  if (res != C_REST_OK) {
+    goto init_cleanup;
   }
 
   *out_ctx = ctx;
   return C_REST_OK;
+
+init_cleanup:
+  if (ctx) {
+    C_REST_FREE((void *)(ctx));
+  }
+  {
+    c_rest_error_t cleanup_rc = c_rest_platform_cleanup();
+    if (cleanup_rc != C_REST_OK) {
+      return cleanup_rc;
+    }
+  }
+  return res;
 }
 
 c_rest_error_t c_rest_run(struct c_rest_context *ctx) {
   c_rest_error_t rc;
   c_rest_error_t res;
+  int created_pool = 0;
   if (!ctx) {
     return C_REST_ERROR_GENERIC;
   }
 
   /* Initialize c-orm connection pool if configured */
-  if (ctx->db_config.connection_string != NULL) {
+  if (ctx->db_config.connection_string != NULL && ctx->db_pool == NULL) {
     if (ctx->logger.log_cb) {
       rc = ctx->logger.log_cb("Initializing c-orm database connection pool...");
       if (rc != C_REST_OK)
@@ -375,10 +417,24 @@ c_rest_error_t c_rest_run(struct c_rest_context *ctx) {
       }
       return res;
     }
+    created_pool = 1;
   }
 
   if (ctx->vtable && ctx->vtable->run) {
     return ctx->vtable->run(ctx);
+  }
+
+  if (created_pool) {
+    struct c_orm_pool *pool_to_clean = ctx->db_pool;
+    c_rest_error_t clean_rc;
+    ctx->db_pool = NULL;
+    clean_rc = c_rest_orm_cleanup(pool_to_clean);
+#ifdef C_REST_TESTING_MALLOC_HOOK
+    if (g_mock_orm_cleanup_fail)
+      clean_rc = C_REST_ERROR_GENERIC;
+#endif
+    if (clean_rc != C_REST_OK)
+      return clean_rc;
   }
 
   if (ctx->logger.log_cb) {
@@ -409,30 +465,40 @@ c_rest_error_t c_rest_stop(struct c_rest_context *ctx) {
 }
 
 c_rest_error_t c_rest_destroy(struct c_rest_context *ctx) {
-  c_rest_error_t res = C_REST_OK;
-  c_rest_error_t rc;
+  c_rest_error_t err_rc = C_REST_OK;
+  c_rest_error_t rc = C_REST_OK;
   if (!ctx) {
     return C_REST_ERROR_GENERIC;
   }
 
   if (ctx->db_pool) {
+    struct c_orm_pool *pool_to_clean = ctx->db_pool;
+    ctx->db_pool = NULL;
     if (ctx->logger.log_cb) {
       rc = ctx->logger.log_cb("Cleaning up database connection pool...");
-      if (rc != C_REST_OK)
-        return rc;
+      if (rc != C_REST_OK) {
+        err_rc = rc;
+        goto destroy_orm;
+      }
     }
-    rc = c_rest_orm_cleanup(ctx->db_pool);
-    if (rc != C_REST_OK)
-      return rc;
-    ctx->db_pool = NULL;
+  destroy_orm:;
+    rc = c_rest_orm_cleanup(pool_to_clean);
+    if (rc != C_REST_OK) {
+      err_rc = rc;
+      goto destroy_vtable;
+    }
   }
 
+destroy_vtable:
   if (ctx->vtable && ctx->vtable->destroy) {
-    res = ctx->vtable->destroy(ctx);
-    if (res != C_REST_OK)
-      return res;
+    rc = ctx->vtable->destroy(ctx);
+    if (rc != C_REST_OK) {
+      err_rc = rc;
+      goto destroy_free_ctx;
+    }
   }
 
+destroy_free_ctx:
   if (ctx->allocator.free_cb) {
     ctx->allocator.free_cb(ctx);
   } else {
@@ -443,7 +509,10 @@ c_rest_error_t c_rest_destroy(struct c_rest_context *ctx) {
   if (rc != C_REST_OK)
     return rc;
 
-  return res;
+  if (err_rc != C_REST_OK)
+    return err_rc;
+
+  return rc;
 }
 
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION

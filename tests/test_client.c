@@ -296,16 +296,20 @@ TEST test_client_mocks_and_null_guards(void) {
       ASSERT_EQ(C_REST_OK, c_rest_client_init(&tc));
       g_mock_client_fail = 11;
       ASSERT_NEQ(C_REST_OK, c_rest_client_destroy(tc));
+      tc = NULL;
+
+      ASSERT_EQ(C_REST_OK, c_rest_client_init(&tc));
       g_mock_client_fail = 14;
       ASSERT_NEQ(C_REST_OK, c_rest_client_destroy(tc));
-      {
-        struct HttpTransportContext *saved_tr = tc->client.transport;
-        tc->client.transport = NULL;
-        g_mock_client_fail = 15;
-        ASSERT_NEQ(C_REST_OK, c_rest_client_destroy(tc));
-        tc->client.transport = saved_tr;
-      }
+      tc = NULL;
+
+      ASSERT_EQ(C_REST_OK, c_rest_client_init(&tc));
+      g_mock_client_fail = 15;
+      ASSERT_NEQ(C_REST_OK, c_rest_client_destroy(tc));
+      tc = NULL;
       g_mock_client_fail = 0;
+
+      ASSERT_EQ(C_REST_OK, c_rest_client_init(&tc));
 
       g_mock_client_fail = 12;
       ASSERT_NEQ(C_REST_OK,
@@ -1168,6 +1172,15 @@ TEST test_client_end_to_end(void) {
           ASSERT_EQ(C_REST_OK, c_rest_proxy_request(url_buf, NULL, NULL));
           ASSERT_EQ(C_REST_OK, c_rest_thread_join(srv_tid));
         }
+#ifdef C_REST_TESTING_MALLOC_HOOK
+        if (c_rest_thread_create(&srv_tid, proxy_mock_server_thread,
+                                 &proxy_srv) == C_REST_OK) {
+          g_mock_client_fail = 10;
+          ASSERT_NEQ(C_REST_OK, c_rest_proxy_request(url_buf, NULL, NULL));
+          g_mock_client_fail = 0;
+          ASSERT_EQ(C_REST_OK, c_rest_thread_join(srv_tid));
+        }
+#endif
       }
       ASSERT_EQ(C_REST_OK, c_rest_socket_close(proxy_srv));
     }

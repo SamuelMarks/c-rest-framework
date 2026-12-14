@@ -221,6 +221,9 @@ TEST test_hot_reload_modification(void) {
     }
     ASSERT_EQ(C_REST_OK, c_rest_hot_reload_start(poll_ctx, dummy_fail_reload,
                                                  &dummy_called));
+    ASSERT_EQ(
+        C_REST_ERROR_GENERIC,
+        c_rest_hot_reload_start(poll_ctx, dummy_fail_reload, &dummy_called));
     ASSERT_EQ(C_REST_OK, c_rest_hot_reload_destroy(poll_ctx));
     remove("test_poll_fail.txt");
   }
@@ -649,6 +652,15 @@ TEST test_hot_reload_sse_routes(void) {
 
   rc = c_rest_hot_reload_register_routes(router, "/hot-reload");
   ASSERT_EQ(C_REST_OK, rc);
+
+  /* Dispatch with NULL res.context */
+  memset(&req, 0, sizeof(req));
+  memset(&res, 0, sizeof(res));
+  req.method = "GET";
+  req.path = "/hot-reload";
+  res.context = NULL;
+  ASSERT_EQ(C_REST_ERROR_INVALID_ARG,
+            c_rest_router_dispatch(router, &req, &res));
 
   /* First dispatch: no change */
   memset(&req, 0, sizeof(req));

@@ -231,10 +231,14 @@ TEST test_mem_cases(void) {
     ASSERT_FALSE(rc != C_REST_OK);
     g_crf_realloc_hook = fail_realloc;
     {
-      void *new_p = p;
+      void *new_p = NULL;
       rc = C_REST_REALLOC(p, 20, &new_p);
+      ASSERT_FALSE(rc != C_REST_ERROR_OOM);
+      ASSERT_EQ(NULL, new_p);
+      rc = C_REST_REALLOC(p, 20, &p);
       g_crf_realloc_hook = NULL;
       ASSERT_FALSE(rc != C_REST_ERROR_OOM);
+      ASSERT(p != NULL);
     }
     ASSERT_EQ(C_REST_OK, C_REST_FREE(p));
 
@@ -381,7 +385,6 @@ TEST test_mem_cases(void) {
     g_mock_mem_fail = 2;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_mem_free(ptr));
     g_mock_mem_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mem_free(ptr));
     ASSERT_EQ(C_REST_OK, c_rest_mem_tracker_cleanup());
 
     /* 4: realloc unlock fail on success */
@@ -438,8 +441,7 @@ TEST test_mem_cases(void) {
     g_mock_mem_fail = 11;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_mem_tracker_cleanup());
     g_mock_mem_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_destroy(*g_crf_mem_mutex_ptr));
-    mem_initialized = 0;
+    ASSERT_EQ(0, mem_initialized);
 
     /* realloc size 0 */
     ASSERT_EQ(C_REST_OK, c_rest_mem_tracker_init());
@@ -448,7 +450,7 @@ TEST test_mem_cases(void) {
     ASSERT_EQ(C_REST_ERROR_GENERIC,
               c_rest_mem_realloc(ptr, 0, __FILE__, __LINE__, &ptr));
     g_mock_mem_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mem_free(ptr));
+    ASSERT_EQ(NULL, ptr);
     ASSERT_EQ(C_REST_OK, c_rest_mem_tracker_cleanup());
 
     /* normal realloc size 0 */

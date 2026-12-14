@@ -65,6 +65,8 @@ TEST test_tls_context_errors(void) {
   ASSERT_EQ(C_REST_ERROR_INVALID_ARG, c_rest_tls_context_init(NULL));
   ASSERT_NEQ(C_REST_OK, c_rest_tls_context_destroy(NULL));
   ASSERT_NEQ(C_REST_OK, c_rest_tls_accept(NULL, 0, &conn));
+  ASSERT_NEQ(C_REST_OK,
+             c_rest_tls_accept((struct c_rest_tls_context *)1, 0, NULL));
   ASSERT_NEQ(C_REST_OK, c_rest_tls_read(NULL, buf, 10, &rd));
   ASSERT_NEQ(C_REST_OK, c_rest_tls_write(NULL, buf, 10, &written));
   ASSERT_EQ(C_REST_OK, c_rest_tls_close(NULL));

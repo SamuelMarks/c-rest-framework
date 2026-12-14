@@ -1,6 +1,1 @@
-if(C_REST_FRAMEWORK_ENABLE_SERVER_SIDE_TEMPLATE_ENGINE_HTML_RENDERING)
-    add_executable(app_template_engine main.c)
-    target_link_libraries(app_template_engine PRIVATE c-rest-framework)
-    c_rest_configure_target(app_template_engine)
-    c_rest_copy_runtime_dlls(app_template_engine)
-endif()
+c_rest_add_example(app_template_engine main.c)

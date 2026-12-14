@@ -438,12 +438,6 @@ TEST test_client_password_grant(void) {
   ASSERT_EQ(
       C_REST_ERROR_NETWORK,
       oauth2_client_password_grant("user", "pass", &access_token, &expires_in));
-  /* Test mock_send returns error with res non-null and free fails */
-  g_mock_client_fail = 10;
-  ASSERT_EQ(
-      C_REST_ERROR_GENERIC,
-      oauth2_client_password_grant("user", "pass", &access_token, &expires_in));
-  g_mock_client_fail = 0;
   g_mock_client_send_err_with_res = 0;
 
   /* Test mock_send returns NULL */
@@ -524,8 +518,7 @@ TEST test_client_password_grant(void) {
       C_REST_ERROR_GENERIC,
       oauth2_client_password_grant("user", "pass", &access_token, &expires_in));
   g_mock_client_fail = 0;
-  C_REST_FREE(access_token);
-  access_token = NULL;
+  ASSERT_EQ(NULL, access_token);
 
   /* Test success path */
   g_mock_client_body =

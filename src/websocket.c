@@ -220,7 +220,7 @@ c_rest_error_t c_rest_websocket_serialize_frame_header(
   if (header->payload_length < 126) {
     b2 |= (unsigned char)header->payload_length;
     out_data[offset++] = b2;
-  } else if (header->payload_length <= 0xFFFF) {
+  } else if ((unsigned long)header->payload_length <= 0xFFFFUL) {
     b2 |= 126;
     out_data[offset++] = b2;
     if (out_data_max < offset + 2)
@@ -229,6 +229,7 @@ c_rest_error_t c_rest_websocket_serialize_frame_header(
     out_data[offset++] = (unsigned char)(header->payload_length & 0xFF);
   } else {
     /* Assume 32-bit payload for C89 safety */
+    unsigned long plen32 = (unsigned long)header->payload_length;
     b2 |= 127;
     out_data[offset++] = b2;
     if (out_data_max < offset + 8)
@@ -237,10 +238,10 @@ c_rest_error_t c_rest_websocket_serialize_frame_header(
     out_data[offset++] = 0;
     out_data[offset++] = 0;
     out_data[offset++] = 0;
-    out_data[offset++] = (unsigned char)((header->payload_length >> 24) & 0xFF);
-    out_data[offset++] = (unsigned char)((header->payload_length >> 16) & 0xFF);
-    out_data[offset++] = (unsigned char)((header->payload_length >> 8) & 0xFF);
-    out_data[offset++] = (unsigned char)(header->payload_length & 0xFF);
+    out_data[offset++] = (unsigned char)((plen32 >> 24) & 0xFFUL);
+    out_data[offset++] = (unsigned char)((plen32 >> 16) & 0xFFUL);
+    out_data[offset++] = (unsigned char)((plen32 >> 8) & 0xFFUL);
+    out_data[offset++] = (unsigned char)(plen32 & 0xFFUL);
   }
 
   if (header->masked) {

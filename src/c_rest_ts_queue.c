@@ -58,6 +58,7 @@ c_rest_error_t c_rest_ts_queue_init(c_rest_ts_queue *queue) {
 
 c_rest_error_t c_rest_ts_queue_push(c_rest_ts_queue *queue, void *data) {
   c_rest_ts_queue_node *node;
+  c_rest_ts_queue_node *prev_tail;
   c_rest_error_t rc;
   c_rest_error_t unlock_rc;
 
@@ -85,8 +86,9 @@ c_rest_error_t c_rest_ts_queue_push(c_rest_ts_queue *queue, void *data) {
     return C_REST_ERROR_GENERIC;
   }
 
-  if (queue->tail) {
-    queue->tail->next = node;
+  prev_tail = queue->tail;
+  if (prev_tail) {
+    prev_tail->next = node;
   } else {
     queue->head = node;
   }
@@ -95,6 +97,14 @@ c_rest_error_t c_rest_ts_queue_push(c_rest_ts_queue *queue, void *data) {
 
   rc = c_rest_cond_signal(queue->cond);
   if (rc != C_REST_OK) {
+    if (prev_tail) {
+      prev_tail->next = NULL;
+    } else {
+      queue->head = NULL;
+    }
+    queue->tail = prev_tail;
+    queue->size--;
+    C_REST_FREE((void *)(node));
     unlock_rc = c_rest_mutex_unlock(queue->mutex);
     if (unlock_rc != C_REST_OK)
       return unlock_rc;
@@ -115,6 +125,7 @@ c_rest_error_t c_rest_ts_queue_pop(c_rest_ts_queue *queue, void **out_data) {
 
   if (!queue || !out_data)
     return C_REST_ERROR_GENERIC;
+  *out_data = NULL;
 
   rc = c_rest_mutex_lock(queue->mutex);
   if (rc != C_REST_OK)
@@ -151,12 +162,12 @@ c_rest_error_t c_rest_ts_queue_pop(c_rest_ts_queue *queue, void **out_data) {
   queue->size--;
 
   C_REST_FREE((void *)(node));
+  *out_data = data;
 
   rc = c_rest_mutex_unlock(queue->mutex);
   if (rc != C_REST_OK)
     return rc;
 
-  *out_data = data;
   return C_REST_OK;
 }
 
@@ -188,14 +199,21 @@ c_rest_error_t c_rest_ts_queue_destroy(c_rest_ts_queue *queue,
                                        void (*free_data)(void *)) {
   c_rest_ts_queue_node *node;
   c_rest_ts_queue_node *next;
+  c_rest_error_t err_rc = C_REST_OK;
   c_rest_error_t rc;
+  int locked = 0;
 
   if (!queue)
     return C_REST_ERROR_GENERIC;
 
   rc = c_rest_mutex_lock(queue->mutex);
-  if (rc != C_REST_OK)
-    return rc;
+  if (rc != C_REST_OK) {
+    err_rc = rc;
+    goto tsq_drain;
+  }
+  locked = 1;
+
+tsq_drain:
   node = queue->head;
   while (node) {
     next = node->next;
@@ -208,15 +226,33 @@ c_rest_error_t c_rest_ts_queue_destroy(c_rest_ts_queue *queue,
   queue->head = NULL;
   queue->tail = NULL;
   queue->size = 0;
-  rc = c_rest_mutex_unlock(queue->mutex);
-  if (rc != C_REST_OK)
-    return rc;
 
+  if (locked) {
+    rc = c_rest_mutex_unlock(queue->mutex);
+    if (rc != C_REST_OK) {
+      err_rc = rc;
+      goto tsq_destroy_mutex;
+    }
+  }
+
+tsq_destroy_mutex:
   rc = c_rest_mutex_destroy(queue->mutex);
-  if (rc != C_REST_OK)
-    return rc;
+  if (rc != C_REST_OK) {
+    err_rc = rc;
+    goto tsq_destroy_cond;
+  }
+
+tsq_destroy_cond:
   rc = c_rest_cond_destroy(queue->cond);
-  if (rc != C_REST_OK)
-    return rc;
-  return C_REST_OK;
+  if (rc != C_REST_OK) {
+    err_rc = rc;
+    goto tsq_destroy_done;
+  }
+
+tsq_destroy_done:
+  queue->mutex = (c_rest_mutex_t)0;
+  queue->cond = (c_rest_cond_t)0;
+  if (err_rc != C_REST_OK)
+    return err_rc;
+  return rc;
 }

@@ -948,6 +948,82 @@ TEST test_openapi_full_spec_and_security(void) {
   ASSERT(res.body != NULL);
   ASSERT(strstr(res.body, "SwaggerUIBundle") != NULL);
   ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
+  /* Test add_path OOM on already-existing route (created_path == 0) */
+  g_crf_malloc_hook = fail_malloc_n;
+  g_malloc_fail_after = 0;
+  ASSERT_NEQ(C_REST_OK,
+             c_rest_openapi_spec_add_path(spec, "/api/test", "PUT", &op));
+  g_crf_malloc_hook = NULL;
+  g_malloc_fail_after = -1;
+
+  /* Populate heap parameters, request_body, and responses to verify deep free
+   * in free_operation & free_media_types (both non-NULL and NULL inner arrays)
+   */
+  {
+    struct c_rest_openapi_operation *gop = &spec->paths[0].get;
+    struct c_rest_openapi_operation *pop = &spec->paths[0].post;
+    ASSERT_EQ(C_REST_OK,
+              C_REST_CALLOC(1, sizeof(struct c_rest_openapi_parameter),
+                            (void **)&gop->parameters));
+    gop->n_parameters = 1;
+    gop->parameters[0].name = test_strdup("id");
+    gop->parameters[0].in = test_strdup("query");
+    gop->parameters[0].description = test_strdup("desc");
+    gop->parameters[0].style = test_strdup("form");
+    gop->parameters[0].schema.ref_name = test_strdup("DummyReq");
+    gop->parameters[0].example = test_strdup("1");
+
+    ASSERT_EQ(C_REST_OK,
+              C_REST_CALLOC(1, sizeof(struct c_rest_openapi_request_body),
+                            (void **)&gop->request_body));
+    gop->request_body->description = test_strdup("body desc");
+    gop->request_body->n_content = 1;
+    ASSERT_EQ(C_REST_OK,
+              C_REST_CALLOC(1, sizeof(struct c_rest_openapi_media_type),
+                            (void **)&gop->request_body->content_values));
+    gop->request_body->content_values[0].schema.ref_name =
+        test_strdup("DummyReq");
+    gop->request_body->content_values[0].example = test_strdup("{}");
+    ASSERT_EQ(C_REST_OK,
+              C_REST_CALLOC(1, sizeof(char *),
+                            (void **)&gop->request_body->content_keys));
+    gop->request_body->content_keys[0] = test_strdup("application/json");
+
+    ASSERT_EQ(C_REST_OK,
+              C_REST_CALLOC(1, sizeof(struct c_rest_openapi_request_body),
+                            (void **)&pop->request_body));
+
+    ASSERT_EQ(C_REST_OK,
+              C_REST_CALLOC(2, sizeof(struct c_rest_openapi_response),
+                            (void **)&gop->responses));
+    gop->n_responses = 2;
+    gop->responses[0].status_code = test_strdup("200");
+    gop->responses[0].description = test_strdup("ok");
+    gop->responses[0].n_content = 1;
+    ASSERT_EQ(C_REST_OK,
+              C_REST_CALLOC(1, sizeof(struct c_rest_openapi_media_type),
+                            (void **)&gop->responses[0].content_values));
+    gop->responses[0].content_values[0].schema.ref_name =
+        test_strdup("DummyRes");
+    gop->responses[0].content_values[0].example = test_strdup("{}");
+    ASSERT_EQ(C_REST_OK,
+              C_REST_CALLOC(1, sizeof(char *),
+                            (void **)&gop->responses[0].content_keys));
+    gop->responses[0].content_keys[0] = test_strdup("application/json");
+    gop->responses[0].n_headers = 1;
+    ASSERT_EQ(C_REST_OK,
+              C_REST_CALLOC(1, sizeof(struct c_rest_openapi_header),
+                            (void **)&gop->responses[0].header_values));
+    gop->responses[0].header_values[0].description = test_strdup("hdr");
+    gop->responses[0].header_values[0].style = test_strdup("simple");
+    gop->responses[0].header_values[0].schema.ref_name =
+        test_strdup("DummyReq");
+    ASSERT_EQ(C_REST_OK,
+              C_REST_CALLOC(1, sizeof(char *),
+                            (void **)&gop->responses[0].header_keys));
+    gop->responses[0].header_keys[0] = test_strdup("X-Test");
+  }
+
   ASSERT_EQ(C_REST_OK, c_rest_router_destroy(router));
 
   PASS();

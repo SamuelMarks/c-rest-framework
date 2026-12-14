@@ -106,7 +106,7 @@ TEST test_error_mapping_fidelity(void) {
 
   ASSERT_EQ(C_REST_ERROR_GENERIC,
             c_rest_error_from_cfs((int)cfs_errc_unknown_error));
-  ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_error_from_cfs(99999));
+  ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_error_from_cfs(9999));
 
 #ifdef C_REST_FRAMEWORK_USE_REAL_C_ORM
   ASSERT_EQ(C_REST_OK, c_rest_error_from_orm((int)C_ORM_OK));
@@ -131,7 +131,7 @@ TEST test_error_mapping_fidelity(void) {
   ASSERT_EQ(C_REST_ERROR_DB, c_rest_error_from_orm((int)C_ORM_ERROR_READ_ONLY));
   ASSERT_EQ(C_REST_ERROR_GENERIC,
             c_rest_error_from_orm((int)C_ORM_ERROR_UNKNOWN));
-  ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_error_from_orm(99999));
+  ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_error_from_orm(9999));
 #else
   ASSERT_EQ(C_REST_OK, c_rest_error_from_orm(0));
   ASSERT_EQ(C_REST_ERROR_DB, c_rest_error_from_orm(1));

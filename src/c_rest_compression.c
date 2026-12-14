@@ -433,8 +433,12 @@ compress_cleanup:
     C_REST_FREE(data2);
   {
     c_rest_error_t destroy_rc = c_rest_compression_ctx_destroy(ctx);
-    if (destroy_rc != C_REST_OK)
+    if (destroy_rc != C_REST_OK) {
+      C_REST_FREE(*out_data);
+      *out_data = NULL;
+      *out_len = 0;
       return destroy_rc;
+    }
   }
   return rc;
 }

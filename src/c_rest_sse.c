@@ -137,6 +137,8 @@ c_rest_error_t c_rest_sse_serialize(const struct c_rest_sse_event *ev,
   if (!ev || !out_buf || !out_len) {
     return C_REST_ERROR_GENERIC;
   }
+  *out_buf = NULL;
+  *out_len = 0;
 
 #ifdef C_REST_TESTING_MALLOC_HOOK
   rc = c_rest_string_init(&s, 1);
@@ -252,6 +254,7 @@ c_rest_error_t c_rest_sse_context_init(struct c_rest_sse_context **out_ctx) {
   if (!out_ctx) {
     return C_REST_ERROR_GENERIC;
   }
+  *out_ctx = NULL;
 
   if (C_REST_MALLOC(sizeof(struct c_rest_sse_context), &tmp_ctx) != 0) {
     return C_REST_ERROR_GENERIC;
@@ -334,6 +337,7 @@ c_rest_error_t c_rest_sse_parse(struct c_rest_sse_context *ctx,
   size_t value_len;
   int event_completed = 0;
   size_t processed = 0;
+  c_rest_error_t rc = C_REST_OK;
 
   if (!ctx || !out_event) {
     return C_REST_ERROR_GENERIC;
@@ -342,11 +346,11 @@ c_rest_error_t c_rest_sse_parse(struct c_rest_sse_context *ctx,
   if (data && len > 0) {
     if (ctx->buffer_len + len > ctx->buffer_cap) {
       void *tmp_new_buf;
-      ctx->buffer_cap = (ctx->buffer_len + len) * 2;
-      if (ctx->buffer_cap < 256) {
-        ctx->buffer_cap = 256;
+      size_t new_cap = (ctx->buffer_len + len) * 2;
+      if (new_cap < 256) {
+        new_cap = 256;
       }
-      if (C_REST_MALLOC(ctx->buffer_cap, &tmp_new_buf) != 0) {
+      if (C_REST_MALLOC(new_cap, &tmp_new_buf) != 0) {
         return C_REST_ERROR_GENERIC;
       }
       new_buf = (char *)tmp_new_buf;
@@ -362,6 +366,7 @@ c_rest_error_t c_rest_sse_parse(struct c_rest_sse_context *ctx,
       }
 
       ctx->buffer = new_buf;
+      ctx->buffer_cap = new_cap;
     }
 #if defined(_MSC_VER)
     /* CDD_SAFE_CRT */ memcpy_s(ctx->buffer + ctx->buffer_len, len, data, len);
@@ -389,18 +394,17 @@ c_rest_error_t c_rest_sse_parse(struct c_rest_sse_context *ctx,
     if (line_len == 0) {
       if (ctx->current_event.data || ctx->current_event.event ||
           ctx->current_event.id || ctx->current_event.retry >= 0) {
-        c_rest_error_t rc;
         rc = c_rest_sse_event_clone(&ctx->current_event, out_event);
         if (rc != C_REST_OK)
           return rc;
 
         rc = INTERNAL_EVENT_DESTROY(&ctx->current_event);
         if (rc != C_REST_OK)
-          return rc;
+          goto sse_parse_clone_cleanup;
 
         rc = INTERNAL_EVENT_INIT(&ctx->current_event);
         if (rc != C_REST_OK)
-          return rc;
+          goto sse_parse_clone_cleanup;
         event_completed = 1;
       }
       processed = (size_t)(line_end - ctx->buffer + 1);
@@ -427,7 +431,6 @@ c_rest_error_t c_rest_sse_parse(struct c_rest_sse_context *ctx,
 
       if ((size_t)(colon - line_start) == 5 &&
           memcmp(line_start, "event", 5) == 0) {
-        c_rest_error_t rc;
 
         if (ctx->current_event.event) {
           C_REST_FREE(ctx->current_event.event);
@@ -442,7 +445,6 @@ c_rest_error_t c_rest_sse_parse(struct c_rest_sse_context *ctx,
 
       } else if ((size_t)(colon - line_start) == 4 &&
                  memcmp(line_start, "data", 4) == 0) {
-        c_rest_error_t rc;
 
         if (ctx->current_event.data) {
           rc = append_to_string(&ctx->current_event.data, "\n", 1);
@@ -460,7 +462,6 @@ c_rest_error_t c_rest_sse_parse(struct c_rest_sse_context *ctx,
 
       } else if ((size_t)(colon - line_start) == 2 &&
                  memcmp(line_start, "id", 2) == 0) {
-        c_rest_error_t rc;
 
         if (ctx->current_event.id) {
           C_REST_FREE(ctx->current_event.id);
@@ -495,7 +496,6 @@ c_rest_error_t c_rest_sse_parse(struct c_rest_sse_context *ctx,
     } else {
 
       if (line_len == 5 && memcmp(line_start, "event", 5) == 0) {
-        c_rest_error_t rc;
         if (ctx->current_event.event) {
           C_REST_FREE(ctx->current_event.event);
           ctx->current_event.event = NULL;
@@ -505,7 +505,6 @@ c_rest_error_t c_rest_sse_parse(struct c_rest_sse_context *ctx,
           return rc;
       } else if (line_len == 4 && memcmp(line_start, "data", 4) == 0) {
         if (ctx->current_event.data) {
-          c_rest_error_t rc;
           rc = append_to_string(&ctx->current_event.data, "\n", 1);
           if (rc != C_REST_OK) {
             return rc;
@@ -541,6 +540,9 @@ c_rest_error_t c_rest_sse_parse(struct c_rest_sse_context *ctx,
   }
 
   return C_REST_ERROR_GENERIC;
+
+sse_parse_clone_cleanup:
+  return (c_rest_error_t)((int)rc | (int)c_rest_sse_event_destroy(out_event));
 }
 
 c_rest_error_t c_rest_sse_init_response(struct c_rest_response *res) {

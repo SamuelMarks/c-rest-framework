@@ -109,6 +109,7 @@ c_rest_error_t c_rest_client_init(c_rest_client_context **out_client) {
   if (!out_client)
     return C_REST_ERROR_GENERIC;
 
+  *out_client = NULL;
   ctx = NULL;
   if (C_REST_MALLOC(sizeof(struct c_rest_client_context), &ctx) != C_REST_OK)
     return C_REST_ERROR_GENERIC;
@@ -203,7 +204,11 @@ c_rest_error_t c_rest_client_init(c_rest_client_context **out_client) {
   }
   ctx->client.send = http_curl_send;
 #else
-  (void)ctx;
+  init_err = http_client_free(&ctx->client);
+  C_REST_FREE(ctx);
+  if (init_err != C_ABSTRACT_HTTP_SUCCESS) {
+    return cah_to_rest_error(init_err);
+  }
   return C_REST_ERROR_GENERIC;
 #endif
 #endif
@@ -216,8 +221,10 @@ c_rest_error_t c_rest_client_init(c_rest_client_context **out_client) {
   ctx->client.send = (http_send_fn)mock_send;
 #endif
 
+#if !defined(CDD_DOS) || !defined(C_REST_FRAMEWORK_USE_REAL_CAH)
   *out_client = ctx;
   return C_REST_OK;
+#endif
 }
 
 c_rest_error_t c_rest_client_destroy(c_rest_client_context *client) {
@@ -229,80 +236,45 @@ c_rest_error_t c_rest_client_destroy(c_rest_client_context *client) {
   if (!client)
     return C_REST_ERROR_GENERIC;
 
+#ifdef C_REST_FRAMEWORK_USE_REAL_CAH
+#if defined(_WIN32) || defined(__WIN32__) || defined(__WINDOWS__)
+#if defined(_MSC_VER) && _MSC_VER < 1600
+  cah_rc = http_wininet_context_free(client->client.transport);
+#else
+  cah_rc = http_winhttp_context_free(client->client.transport);
+#endif
+#elif defined(__APPLE__) && defined(__clang__)
+  cah_rc = http_apple_context_free(client->client.transport);
+#elif defined(__EMSCRIPTEN__)
+  cah_rc = http_wasm_context_free(client->client.transport);
+#else
+#if !defined(CDD_DOS) && !defined(__EMSCRIPTEN__)
+  cah_rc = http_curl_context_free(client->client.transport);
+#endif
+#endif
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  if (crf_seam_client_check(14) != C_REST_OK)
+    cah_rc = C_ABSTRACT_HTTP_ERR_INVAL;
+#endif
+#endif
+
+  cah_rc2 = http_client_free(&client->client);
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  if (crf_seam_client_check(15) != C_REST_OK)
+    cah_rc2 = C_ABSTRACT_HTTP_ERR_INVAL;
+#endif
+  C_REST_FREE((void *)(client));
 #ifdef C_REST_TESTING_MALLOC_HOOK
   seam_rc = crf_seam_client_destroy_hook();
   if (seam_rc != C_REST_OK)
     return seam_rc;
 #endif
-
-#ifdef C_REST_FRAMEWORK_USE_REAL_CAH
-#if defined(_WIN32) || defined(__WIN32__) || defined(__WINDOWS__)
-#if defined(_MSC_VER) && _MSC_VER < 1600
-#ifdef C_REST_TESTING_MALLOC_HOOK
-  cah_rc = (crf_seam_client_check(14) != C_REST_OK)
-               ? C_ABSTRACT_HTTP_ERR_INVAL
-               : http_wininet_context_free(client->client.transport);
-#else
-  cah_rc = http_wininet_context_free(client->client.transport);
-#endif
   if (cah_rc != C_ABSTRACT_HTTP_SUCCESS) {
     return cah_to_rest_error(cah_rc);
   }
-#else
-#ifdef C_REST_TESTING_MALLOC_HOOK
-  cah_rc = (crf_seam_client_check(14) != C_REST_OK)
-               ? C_ABSTRACT_HTTP_ERR_INVAL
-               : http_winhttp_context_free(client->client.transport);
-#else
-  cah_rc = http_winhttp_context_free(client->client.transport);
-#endif
-  if (cah_rc != C_ABSTRACT_HTTP_SUCCESS) {
-    return cah_to_rest_error(cah_rc);
-  }
-#endif
-#elif defined(__APPLE__) && defined(__clang__)
-#ifdef C_REST_TESTING_MALLOC_HOOK
-  cah_rc = (crf_seam_client_check(14) != C_REST_OK)
-               ? C_ABSTRACT_HTTP_ERR_INVAL
-               : http_apple_context_free(client->client.transport);
-#else
-  cah_rc = http_apple_context_free(client->client.transport);
-#endif
-  if (cah_rc != C_ABSTRACT_HTTP_SUCCESS) {
-    return cah_to_rest_error(cah_rc);
-  }
-#elif defined(__EMSCRIPTEN__)
-  cah_rc = http_wasm_context_free(client->client.transport);
-  if (cah_rc != C_ABSTRACT_HTTP_SUCCESS) {
-    return cah_to_rest_error(cah_rc);
-  }
-#else
-#if !defined(CDD_DOS) && !defined(__EMSCRIPTEN__)
-#ifdef C_REST_TESTING_MALLOC_HOOK
-  cah_rc = (crf_seam_client_check(14) != C_REST_OK)
-               ? C_ABSTRACT_HTTP_ERR_INVAL
-               : http_curl_context_free(client->client.transport);
-#else
-  cah_rc = http_curl_context_free(client->client.transport);
-#endif
-  if (cah_rc != C_ABSTRACT_HTTP_SUCCESS) {
-    return cah_to_rest_error(cah_rc);
-  }
-#endif
-#endif
-#endif
-
-#ifdef C_REST_TESTING_MALLOC_HOOK
-  cah_rc2 = (crf_seam_client_check(15) != C_REST_OK)
-                ? C_ABSTRACT_HTTP_ERR_INVAL
-                : http_client_free(&client->client);
-#else
-  cah_rc2 = http_client_free(&client->client);
-#endif
   if (cah_rc2 != C_ABSTRACT_HTTP_SUCCESS) {
     return cah_to_rest_error(cah_rc2);
   }
-  C_REST_FREE((void *)(client));
   return C_REST_OK;
 }
 
@@ -342,6 +314,9 @@ c_rest_error_t c_rest_client_request_sync(
   size_t i;
   enum c_abstract_http_error req_err;
 
+  if (out_res)
+    *out_res = NULL;
+
   if (!client || !url || !method)
     return C_REST_ERROR_GENERIC;
 
@@ -361,13 +336,10 @@ c_rest_error_t c_rest_client_request_sync(
     goto sync_cleanup;
 
   for (i = 0; i < headers_count; ++i) {
-    enum c_abstract_http_error hdr_err =
-        http_headers_add(&req.headers, headers[i].key, headers[i].value);
-    if (hdr_err != C_ABSTRACT_HTTP_SUCCESS) {
-      req.url = NULL;
-      req.body = NULL;
-      cah_rc_req = http_request_free(&req);
-      return cah_to_rest_error(hdr_err | cah_rc_req);
+    rc = cah_to_rest_error(
+        http_headers_add(&req.headers, headers[i].key, headers[i].value));
+    if (rc != C_REST_OK) {
+      goto sync_cleanup;
     }
   }
 
@@ -384,64 +356,72 @@ c_rest_error_t c_rest_client_request_sync(
   rc = cah_to_rest_error(
       client->client.send(client->client.transport, &req, &res));
   if (rc != C_REST_OK) {
-    if (!res)
-      goto sync_cleanup;
-    goto copy_sync_res;
+    goto sync_cleanup;
   }
 
-copy_sync_res:
   if (out_res && res) {
     out = NULL;
-    if (C_REST_MALLOC(sizeof(struct c_rest_client_response), &out) ==
+    if (C_REST_MALLOC(sizeof(struct c_rest_client_response), &out) !=
         C_REST_OK) {
-      out->status_code = res->status_code;
-      out->headers_count = res->headers.count;
-      out->headers = NULL;
-      if (out->headers_count > 0) {
-        if (C_REST_CALLOC(out->headers_count,
-                          sizeof(struct c_rest_client_header),
-                          &out->headers) == C_REST_OK) {
-          for (i = 0; i < out->headers_count; ++i) {
-            if (res->headers.headers[i].key) {
-              size_t klen = strlen(res->headers.headers[i].key) + 1;
-              if (C_REST_MALLOC(klen, &out->headers[i].key) == C_REST_OK) {
-#if defined(_MSC_VER)
-                strcpy_s((char *)out->headers[i].key, klen,
-                         res->headers.headers[i].key);
-#else
-                strcpy((char *)out->headers[i].key,
-                       res->headers.headers[i].key);
-#endif
-              }
-            }
-            if (res->headers.headers[i].value) {
-              size_t vlen = strlen(res->headers.headers[i].value) + 1;
-              if (C_REST_MALLOC(vlen, &out->headers[i].value) == C_REST_OK) {
-#if defined(_MSC_VER)
-                strcpy_s((char *)out->headers[i].value, vlen,
-                         res->headers.headers[i].value);
-#else
-                strcpy((char *)out->headers[i].value,
-                       res->headers.headers[i].value);
-#endif
-              }
-            }
+      out = NULL;
+      rc = C_REST_ERROR_OOM;
+      goto sync_cleanup;
+    }
+    out->status_code = res->status_code;
+    out->headers_count = res->headers.count;
+    out->headers = NULL;
+    out->body_len = res->body_len;
+    out->body = NULL;
+    if (out->headers_count > 0) {
+      if (C_REST_CALLOC(out->headers_count, sizeof(struct c_rest_client_header),
+                        &out->headers) != C_REST_OK) {
+        out->headers = NULL;
+        rc = C_REST_ERROR_OOM;
+        goto sync_cleanup;
+      }
+      for (i = 0; i < out->headers_count; ++i) {
+        if (res->headers.headers[i].key) {
+          size_t klen = strlen(res->headers.headers[i].key) + 1;
+          if (C_REST_MALLOC(klen, &out->headers[i].key) != C_REST_OK) {
+            out->headers[i].key = NULL;
+            rc = C_REST_ERROR_OOM;
+            goto sync_cleanup;
           }
-        }
-      }
-      out->body_len = res->body_len;
-      out->body = NULL;
-      if (out->body_len > 0 && res->body) {
-        if (C_REST_MALLOC(out->body_len, &out->body) == C_REST_OK) {
 #if defined(_MSC_VER)
-          /* CDD_SAFE_CRT */ memcpy_s(out->body, out->body_len, res->body,
-                                      out->body_len);
+          strcpy_s((char *)out->headers[i].key, klen,
+                   res->headers.headers[i].key);
 #else
-          memcpy(out->body, res->body, out->body_len);
+          strcpy((char *)out->headers[i].key, res->headers.headers[i].key);
+#endif
+        }
+        if (res->headers.headers[i].value) {
+          size_t vlen = strlen(res->headers.headers[i].value) + 1;
+          if (C_REST_MALLOC(vlen, &out->headers[i].value) != C_REST_OK) {
+            out->headers[i].value = NULL;
+            rc = C_REST_ERROR_OOM;
+            goto sync_cleanup;
+          }
+#if defined(_MSC_VER)
+          strcpy_s((char *)out->headers[i].value, vlen,
+                   res->headers.headers[i].value);
+#else
+          strcpy((char *)out->headers[i].value, res->headers.headers[i].value);
 #endif
         }
       }
-      *out_res = out;
+    }
+    if (out->body_len > 0 && res->body) {
+      if (C_REST_MALLOC(out->body_len, &out->body) != C_REST_OK) {
+        out->body = NULL;
+        rc = C_REST_ERROR_OOM;
+        goto sync_cleanup;
+      }
+#if defined(_MSC_VER)
+      /* CDD_SAFE_CRT */ memcpy_s(out->body, out->body_len, res->body,
+                                  out->body_len);
+#else
+      memcpy(out->body, res->body, out->body_len);
+#endif
     }
   }
 
@@ -462,13 +442,22 @@ sync_cleanup:
   if (crf_seam_client_check(17) != C_REST_OK)
     cah_rc_req = C_ABSTRACT_HTTP_ERR_INVAL;
 #endif
-  if (cah_rc != C_ABSTRACT_HTTP_SUCCESS) {
-    return cah_to_rest_error(cah_rc);
-  }
-  if (cah_rc_req != C_ABSTRACT_HTTP_SUCCESS) {
-    return cah_to_rest_error(cah_rc_req);
+  if (cah_rc != C_ABSTRACT_HTTP_SUCCESS ||
+      cah_rc_req != C_ABSTRACT_HTTP_SUCCESS || rc != C_REST_OK) {
+    if (out) {
+      rc = (c_rest_error_t)((int)rc | (int)c_rest_client_response_free(out));
+    }
+    if (cah_rc != C_ABSTRACT_HTTP_SUCCESS) {
+      return cah_to_rest_error(cah_rc);
+    }
+    if (cah_rc_req != C_ABSTRACT_HTTP_SUCCESS) {
+      return cah_to_rest_error(cah_rc_req);
+    }
+    return rc;
   }
 
+  if (out_res)
+    *out_res = out;
   return rc;
 }
 
@@ -732,29 +721,6 @@ c_rest_error_t c_rest_client_build_form_urlencoded(
 }
 
 #ifdef C_REST_TESTING_MALLOC_HOOK
-static c_rest_error_t client_raw_free(c_rest_client_context *client) {
-  enum c_abstract_http_error raw_rc = C_ABSTRACT_HTTP_SUCCESS;
-  enum c_abstract_http_error raw_rc2 = C_ABSTRACT_HTTP_SUCCESS;
-#ifdef C_REST_FRAMEWORK_USE_REAL_CAH
-#if defined(_WIN32) || defined(__WIN32__) || defined(__WINDOWS__)
-#if defined(_MSC_VER) && _MSC_VER < 1600
-  raw_rc = http_wininet_context_free(client->client.transport);
-#else
-  raw_rc = http_winhttp_context_free(client->client.transport);
-#endif
-#elif defined(__APPLE__) && defined(__clang__)
-  raw_rc = http_apple_context_free(client->client.transport);
-#elif defined(__EMSCRIPTEN__)
-  raw_rc = http_wasm_context_free(client->client.transport);
-#elif !defined(CDD_DOS)
-  raw_rc = http_curl_context_free(client->client.transport);
-#endif
-#endif
-  raw_rc2 = http_client_free(&client->client);
-  C_REST_FREE((void *)(client));
-  return cah_to_rest_error(raw_rc | raw_rc2);
-}
-
 static void form_fields_raw_free(struct c_rest_client_form_field *fields,
                                  size_t num_fields) {
   size_t j;
@@ -796,7 +762,6 @@ c_rest_error_t c_rest_proxy_request(const char *target_url, void *req,
   rc = c_rest_client_request_sync(client, target_url, "GET", NULL, 0, NULL, 0,
                                   &c_res);
   if (rc != C_REST_OK) {
-    c_res = NULL;
     goto proxy_cleanup;
   }
 
@@ -805,7 +770,7 @@ proxy_cleanup:;
     c_rest_error_t free_rc = C_REST_OK;
 #ifdef C_REST_TESTING_MALLOC_HOOK
     free_rc = crf_seam_client_res_free_hook();
-    if (free_rc != C_REST_OK) {
+    if (free_rc != C_REST_OK && !c_res) {
       c_res = (struct c_rest_client_response *)test_c_rest_default_malloc(
           sizeof(struct c_rest_client_response));
       memset(c_res, 0, sizeof(struct c_rest_client_response));
@@ -816,12 +781,7 @@ proxy_cleanup:;
       if (free_rc != C_REST_OK) {
         c_rest_error_t destroy_rc = c_rest_client_destroy(client);
         if (destroy_rc != C_REST_OK) {
-#ifdef C_REST_TESTING_MALLOC_HOOK
-          return (c_rest_error_t)((int)destroy_rc |
-                                  (int)client_raw_free(client));
-#else
           return destroy_rc;
-#endif
         }
         return free_rc;
       }
@@ -830,11 +790,7 @@ proxy_cleanup:;
   {
     c_rest_error_t destroy_rc = c_rest_client_destroy(client);
     if (destroy_rc != C_REST_OK) {
-#ifdef C_REST_TESTING_MALLOC_HOOK
-      return (c_rest_error_t)((int)destroy_rc | (int)client_raw_free(client));
-#else
       return destroy_rc;
-#endif
     }
   }
 
@@ -847,11 +803,16 @@ c_rest_error_t c_rest_client_parse_form_urlencoded(
   const char *p;
   size_t count = 0;
   struct c_rest_client_form_field *fields = NULL;
+  char *ekey = NULL;
+  char *eval = NULL;
   size_t i;
-  c_rest_error_t rc;
+  c_rest_error_t rc = C_REST_OK;
 
   if (!body || !out_fields || !out_num_fields)
     return C_REST_ERROR_GENERIC;
+
+  *out_fields = NULL;
+  *out_num_fields = 0;
 
   p = body;
   while (*p) {
@@ -871,7 +832,6 @@ c_rest_error_t c_rest_client_parse_form_urlencoded(
     const char *eq = strchr(p, '=');
     const char *amp = strchr(p, '&');
     size_t key_len, val_len;
-    char *ekey = NULL, *eval = NULL;
 
     if (!amp) {
       amp = p + strlen(p);
@@ -881,72 +841,64 @@ c_rest_error_t c_rest_client_parse_form_urlencoded(
       key_len = (size_t)(eq - p);
       val_len = (size_t)(amp - eq - 1);
 
-      if (C_REST_MALLOC(key_len + 1, &ekey) == C_REST_OK) {
-#if defined(_MSC_VER)
-        /* CDD_SAFE_CRT */ memcpy_s(ekey, key_len, p, key_len);
-#else
-        memcpy(ekey, p, key_len);
-#endif
-        ekey[key_len] = '\0';
+      if (C_REST_MALLOC(key_len + 1, &ekey) != C_REST_OK) {
+        ekey = NULL;
+        rc = C_REST_ERROR_OOM;
+        goto form_parse_cleanup;
       }
+#if defined(_MSC_VER)
+      /* CDD_SAFE_CRT */ memcpy_s(ekey, key_len, p, key_len);
+#else
+      memcpy(ekey, p, key_len);
+#endif
+      ekey[key_len] = '\0';
 
-      if (C_REST_MALLOC(val_len + 1, &eval) == C_REST_OK) {
-#if defined(_MSC_VER)
-        /* CDD_SAFE_CRT */ memcpy_s(eval, val_len, eq + 1, val_len);
-#else
-        memcpy(eval, eq + 1, val_len);
-#endif
-        eval[val_len] = '\0';
+      if (C_REST_MALLOC(val_len + 1, &eval) != C_REST_OK) {
+        eval = NULL;
+        rc = C_REST_ERROR_OOM;
+        goto form_parse_cleanup;
       }
+#if defined(_MSC_VER)
+      /* CDD_SAFE_CRT */ memcpy_s(eval, val_len, eq + 1, val_len);
+#else
+      memcpy(eval, eq + 1, val_len);
+#endif
+      eval[val_len] = '\0';
     } else {
       key_len = (size_t)(amp - p);
-      if (C_REST_MALLOC(key_len + 1, &ekey) == C_REST_OK) {
+      if (C_REST_MALLOC(key_len + 1, &ekey) != C_REST_OK) {
+        ekey = NULL;
+        rc = C_REST_ERROR_OOM;
+        goto form_parse_cleanup;
+      }
 #if defined(_MSC_VER)
-        /* CDD_SAFE_CRT */ memcpy_s(ekey, key_len, p, key_len);
+      /* CDD_SAFE_CRT */ memcpy_s(ekey, key_len, p, key_len);
 #else
-        memcpy(ekey, p, key_len);
+      memcpy(ekey, p, key_len);
 #endif
-        ekey[key_len] = '\0';
+      ekey[key_len] = '\0';
+
+      if (C_REST_MALLOC(1, &eval) != C_REST_OK) {
+        eval = NULL;
+        rc = C_REST_ERROR_OOM;
+        goto form_parse_cleanup;
       }
-      if (C_REST_MALLOC(1, &eval) == C_REST_OK) {
-        eval[0] = '\0';
-      }
+      eval[0] = '\0';
     }
 
-    if (ekey) {
-      rc = c_rest_client_url_decode(ekey, (char **)&fields[i].key);
-      if (rc != C_REST_OK) {
-        c_rest_error_t free_rc;
-        C_REST_FREE((void *)(ekey));
-        if (eval)
-          C_REST_FREE((void *)(eval));
-        free_rc = c_rest_client_form_fields_free(fields, count);
-        if (free_rc != C_REST_OK) {
-#ifdef C_REST_TESTING_MALLOC_HOOK
-          form_fields_raw_free(fields, count);
-#endif
-          return free_rc;
-        }
-        return rc;
-      }
-      C_REST_FREE((void *)(ekey));
+    rc = c_rest_client_url_decode(ekey, (char **)&fields[i].key);
+    if (rc != C_REST_OK) {
+      goto form_parse_cleanup;
     }
-    if (eval) {
-      rc = c_rest_client_url_decode(eval, (char **)&fields[i].value);
-      if (rc != C_REST_OK) {
-        c_rest_error_t free_rc;
-        C_REST_FREE((void *)(eval));
-        free_rc = c_rest_client_form_fields_free(fields, count);
-        if (free_rc != C_REST_OK) {
-#ifdef C_REST_TESTING_MALLOC_HOOK
-          form_fields_raw_free(fields, count);
-#endif
-          return free_rc;
-        }
-        return rc;
-      }
-      C_REST_FREE((void *)(eval));
+    C_REST_FREE((void *)(ekey));
+    ekey = NULL;
+
+    rc = c_rest_client_url_decode(eval, (char **)&fields[i].value);
+    if (rc != C_REST_OK) {
+      goto form_parse_cleanup;
     }
+    C_REST_FREE((void *)(eval));
+    eval = NULL;
 
     if (*amp != '\0') {
       p = amp + 1;
@@ -956,6 +908,22 @@ c_rest_error_t c_rest_client_parse_form_urlencoded(
   *out_fields = fields;
   *out_num_fields = count;
   return C_REST_OK;
+
+form_parse_cleanup:
+  if (ekey)
+    C_REST_FREE((void *)(ekey));
+  if (eval)
+    C_REST_FREE((void *)(eval));
+  {
+    c_rest_error_t free_rc = c_rest_client_form_fields_free(fields, count);
+    if (free_rc != C_REST_OK) {
+#ifdef C_REST_TESTING_MALLOC_HOOK
+      form_fields_raw_free(fields, count);
+#endif
+      return free_rc;
+    }
+  }
+  return rc;
 }
 
 c_rest_error_t
@@ -1004,17 +972,29 @@ c_rest_error_t c_rest_client_header_set(struct c_rest_client_header **headers,
   vlen = strlen(value) + 1;
 
   (*headers)[*headers_count].key = NULL;
-  if (C_REST_MALLOC(klen, &(*headers)[*headers_count].key) != C_REST_OK)
+  (*headers)[*headers_count].value = NULL;
+  if (C_REST_MALLOC(klen, &(*headers)[*headers_count].key) != C_REST_OK) {
+    (*headers)[*headers_count].key = NULL;
+    if (*headers_count == 0) {
+      C_REST_FREE((void *)(*headers));
+      *headers = NULL;
+    }
     return C_REST_ERROR_GENERIC;
+  }
 #if defined(_MSC_VER)
   strcpy_s((char *)(*headers)[*headers_count].key, klen, key);
 #else
   strcpy((char *)(*headers)[*headers_count].key, key);
 #endif
 
-  (*headers)[*headers_count].value = NULL;
   if (C_REST_MALLOC(vlen, &(*headers)[*headers_count].value) != C_REST_OK) {
     C_REST_FREE((void *)((*headers)[*headers_count].key));
+    (*headers)[*headers_count].key = NULL;
+    (*headers)[*headers_count].value = NULL;
+    if (*headers_count == 0) {
+      C_REST_FREE((void *)(*headers));
+      *headers = NULL;
+    }
     return C_REST_ERROR_GENERIC;
   }
 #if defined(_MSC_VER)
@@ -1162,13 +1142,16 @@ c_rest_error_t c_rest_client_post_form_sync(
     const struct c_rest_client_header *headers, size_t headers_count,
     const struct c_rest_client_form_field *fields, size_t num_fields,
     struct c_rest_client_response **out_res) {
+  c_rest_error_t err_rc = C_REST_OK;
   c_rest_error_t rc;
-  c_rest_error_t ret;
   char *body = NULL;
   size_t body_len = 0;
   struct c_rest_client_header *all_headers = NULL;
   size_t all_headers_count = 0;
   size_t i;
+
+  if (out_res)
+    *out_res = NULL;
 
   if (!client || !url)
     return C_REST_ERROR_GENERIC;
@@ -1183,16 +1166,8 @@ c_rest_error_t c_rest_client_post_form_sync(
       rc = c_rest_client_header_set(&all_headers, &all_headers_count,
                                     headers[i].key, headers[i].value);
       if (rc != C_REST_OK) {
-        c_rest_error_t free_rc =
-            c_rest_client_headers_free(all_headers, all_headers_count);
-        C_REST_FREE((void *)(body));
-        if (free_rc != C_REST_OK) {
-#ifdef C_REST_TESTING_MALLOC_HOOK
-          headers_raw_free(all_headers, all_headers_count);
-#endif
-          return free_rc;
-        }
-        return rc;
+        err_rc = rc;
+        goto post_form_cleanup;
       }
     }
   }
@@ -1202,45 +1177,35 @@ c_rest_error_t c_rest_client_post_form_sync(
       c_rest_client_header_set(&all_headers, &all_headers_count, "Content-Type",
                                "application/x-www-form-urlencoded");
   if (rc != C_REST_OK) {
-    c_rest_error_t free_rc =
-        c_rest_client_headers_free(all_headers, all_headers_count);
-    C_REST_FREE((void *)(body));
-    if (free_rc != C_REST_OK) {
-#ifdef C_REST_TESTING_MALLOC_HOOK
-      headers_raw_free(all_headers, all_headers_count);
-#endif
-      return free_rc;
-    }
-    return rc;
+    err_rc = rc;
+    goto post_form_cleanup;
   }
 
-  ret = c_rest_client_request_sync(client, url, "POST", all_headers,
-                                   all_headers_count, body, body_len, out_res);
-  if (ret != C_REST_OK) {
+  rc = c_rest_client_request_sync(client, url, "POST", all_headers,
+                                  all_headers_count, body, body_len, out_res);
+  if (rc != C_REST_OK) {
+    err_rc = rc;
+    goto post_form_cleanup;
+  }
+
+post_form_cleanup:
+  C_REST_FREE((void *)(body));
+  if (all_headers) {
     rc = c_rest_client_headers_free(all_headers, all_headers_count);
-    C_REST_FREE((void *)(body));
     if (rc != C_REST_OK) {
 #ifdef C_REST_TESTING_MALLOC_HOOK
       headers_raw_free(all_headers, all_headers_count);
 #endif
-      return rc;
+      err_rc = rc;
     }
-    return ret;
   }
-
-  rc = c_rest_client_headers_free(all_headers, all_headers_count);
-  C_REST_FREE((void *)(body));
-  if (rc != C_REST_OK) {
-#ifdef C_REST_TESTING_MALLOC_HOOK
-    {
-      c_rest_error_t res_free_rc;
-      headers_raw_free(all_headers, all_headers_count);
-      res_free_rc = c_rest_client_response_free(*out_res);
+  if (err_rc != C_REST_OK) {
+    if (out_res && *out_res) {
+      err_rc = (c_rest_error_t)((int)err_rc |
+                                (int)c_rest_client_response_free(*out_res));
       *out_res = NULL;
-      rc = (c_rest_error_t)((int)rc | (int)res_free_rc);
     }
-#endif
-    return rc;
+    return err_rc;
   }
 
   return C_REST_OK;

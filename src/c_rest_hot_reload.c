@@ -169,6 +169,7 @@ c_rest_error_t c_rest_hot_reload_init(c_rest_hot_reload_ctx_t **out_ctx,
   if (!out_ctx) {
     return C_REST_ERROR_INVALID_ARG;
   }
+  *out_ctx = NULL;
 
   err = C_REST_MALLOC(sizeof(c_rest_hot_reload_ctx_t), (void **)out_ctx);
   if (err != 0) {
@@ -276,8 +277,13 @@ c_rest_error_t c_rest_hot_reload_add_watch(c_rest_hot_reload_ctx_t *ctx,
   ctx->watch_count++;
 
   rc = hot_reload_log(ctx, "[HOT RELOAD] Added watch for path");
-  if (rc != C_REST_OK)
+  if (rc != C_REST_OK) {
+    ctx->watch_count--;
+    ctx->watched_paths[ctx->watch_count] = NULL;
+    ctx->last_modified_times[ctx->watch_count] = 0;
+    C_REST_FREE(path_copy);
     return rc;
+  }
 
   return C_REST_OK;
 }
@@ -315,6 +321,26 @@ c_rest_error_t c_rest_hot_reload_poll(c_rest_hot_reload_ctx_t *ctx,
   return C_REST_OK;
 }
 
+static NO_DISCARD c_rest_error_t
+watcher_thread_destroy(c_rest_hot_reload_ctx_t *ctx) {
+  c_rest_thread_t th = ctx->watcher_thread;
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  c_rest_error_t rc;
+#endif
+  ctx->watcher_thread = (c_rest_thread_t)0;
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  rc = crf_seam_hot_reload_check(1, C_REST_ERROR_GENERIC);
+  if (rc != C_REST_OK)
+    return rc;
+#endif
+#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
+  if (ctx->cm_env) {
+    return (c_rest_error_t)cm_thread_join(ctx->cm_env, (cm_thread_t)th);
+  }
+#endif
+  return c_rest_thread_join(th);
+}
+
 c_rest_error_t c_rest_hot_reload_start(c_rest_hot_reload_ctx_t *ctx,
                                        c_rest_hot_reload_callback_t on_reload,
                                        void *user_data) {
@@ -322,6 +348,9 @@ c_rest_error_t c_rest_hot_reload_start(c_rest_hot_reload_ctx_t *ctx,
   c_rest_error_t thread_err;
   if (!ctx || !on_reload) {
     return C_REST_ERROR_INVALID_ARG;
+  }
+  if (ctx->watcher_thread) {
+    return C_REST_ERROR_GENERIC;
   }
 
   ctx->on_reload = on_reload;
@@ -350,8 +379,10 @@ c_rest_error_t c_rest_hot_reload_start(c_rest_hot_reload_ctx_t *ctx,
   }
 
   rc = hot_reload_log(ctx, "[HOT RELOAD] Started watcher thread");
-  if (rc != C_REST_OK)
-    return rc;
+  if (rc != C_REST_OK) {
+    ctx->state = C_REST_HOT_RELOAD_STATE_STOPPED;
+    return (c_rest_error_t)((int)rc | (int)watcher_thread_destroy(ctx));
+  }
   return C_REST_OK;
 }
 
@@ -379,36 +410,16 @@ c_rest_error_t c_rest_hot_reload_destroy(c_rest_hot_reload_ctx_t *ctx) {
   ctx->state = C_REST_HOT_RELOAD_STATE_STOPPED;
 
   if (ctx->watcher_thread) {
-    c_rest_thread_t th = ctx->watcher_thread;
-    ctx->watcher_thread = (c_rest_thread_t)0;
-#ifdef C_REST_TESTING_MALLOC_HOOK
-    rc = crf_seam_hot_reload_check(1, C_REST_ERROR_GENERIC);
-    if (rc != C_REST_OK)
-      goto hr_join_err;
-#endif
-#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
-    if (ctx->cm_env) {
-      rc = (c_rest_error_t)cm_thread_join(ctx->cm_env, (cm_thread_t)th);
-    } else {
-      rc = c_rest_thread_join(th);
-    }
-#else
-    rc = c_rest_thread_join(th);
-#endif
+    rc = watcher_thread_destroy(ctx);
     if (rc != C_REST_OK) {
-#ifdef C_REST_TESTING_MALLOC_HOOK
-    hr_join_err:;
-#endif
-      {
-        c_rest_error_t log_rc =
-            hot_reload_log(ctx, "[HOT RELOAD] Failed to join watcher thread");
-        if (log_rc != C_REST_OK) {
-          free_hot_reload_ctx_mem(ctx);
-          return log_rc;
-        }
+      c_rest_error_t log_rc =
+          hot_reload_log(ctx, "[HOT RELOAD] Failed to join watcher thread");
+      if (log_rc != C_REST_OK) {
         free_hot_reload_ctx_mem(ctx);
-        return rc;
+        return log_rc;
       }
+      free_hot_reload_ctx_mem(ctx);
+      return rc;
     }
   }
 
@@ -426,6 +437,9 @@ static NO_DISCARD c_rest_error_t hot_reload_sse_handler(
   (void)user_data;
   (void)req;
 
+  if (!res->context) {
+    return C_REST_ERROR_INVALID_ARG;
+  }
   conn_ctx = (struct c_rest_connection_context *)res->context;
   if (conn_ctx->framework_ctx) {
     hr_ctx = conn_ctx->framework_ctx->hot_reload_ctx;
@@ -433,14 +447,18 @@ static NO_DISCARD c_rest_error_t hot_reload_sse_handler(
 
   if (!hr_ctx) {
     const char *msg = "Hot reload context not available";
+    size_t msg_len = strlen(msg);
+    C_REST_FREE(res->body);
+    res->body = NULL;
+    res->body_len = 0;
     res->status_code = 503;
-    res->body_len = strlen(msg);
-    if (C_REST_MALLOC(res->body_len + 1, (void **)&res->body) == 0) {
+    if (C_REST_MALLOC(msg_len + 1, (void **)&res->body) == 0) {
 #if defined(_MSC_VER)
-      strcpy_s(res->body, res->body_len + 1, msg);
+      strcpy_s(res->body, msg_len + 1, msg);
 #else
-      memcpy(res->body, msg, res->body_len + 1);
+      memcpy(res->body, msg, msg_len + 1);
 #endif
+      res->body_len = msg_len;
     }
     return C_REST_OK;
   }
@@ -448,7 +466,7 @@ static NO_DISCARD c_rest_error_t hot_reload_sse_handler(
   res->status_code = 200;
   rc = c_rest_sse_init_response(res);
   if (rc != C_REST_OK) {
-    goto sse_init_done;
+    return rc;
   }
 
   if (hr_ctx->state == C_REST_HOT_RELOAD_STATE_CHANGED) {
@@ -500,9 +518,6 @@ static NO_DISCARD c_rest_error_t hot_reload_sse_handler(
     if (send_rc != C_REST_OK)
       return send_rc;
   }
-  return C_REST_OK;
-
-sse_init_done:
   return C_REST_OK;
 }
 

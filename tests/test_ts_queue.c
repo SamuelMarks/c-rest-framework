@@ -135,6 +135,15 @@ TEST test_ts_queue_cases(void) {
   q.cond = (c_rest_cond_t)0;
   rc = c_rest_ts_queue_push(&q, test_cond_fail);
   ASSERT_FALSE(rc != C_REST_ERROR_GENERIC);
+  ASSERT_EQ(0, q.size);
+  q.cond = real_cond;
+
+  rc = c_rest_ts_queue_push(&q, test_cond_fail);
+  ASSERT_FALSE(rc != C_REST_OK);
+  q.cond = (c_rest_cond_t)0;
+  rc = c_rest_ts_queue_push(&q, test_cond_fail);
+  ASSERT_FALSE(rc != C_REST_ERROR_GENERIC);
+  ASSERT_EQ(1, q.size);
   q.cond = real_cond;
 
   rc = c_rest_ts_queue_pop(&q, &val);
@@ -197,11 +206,7 @@ TEST test_ts_queue_cases(void) {
   rc = c_rest_ts_queue_destroy(&q, NULL);
   ASSERT_FALSE(rc == C_REST_OK);
 
-  q.mutex = real_mutex;
-
-  /* Destroy queue */
-  rc = c_rest_ts_queue_destroy(&q, NULL);
-  ASSERT_FALSE(rc != C_REST_OK);
+  ASSERT_EQ(C_REST_OK, c_rest_mutex_destroy(real_mutex));
 
   /* Test destroy with data */
   dummy_free_count = 0;
@@ -237,8 +242,7 @@ TEST test_ts_queue_cases(void) {
     q3.mutex = (c_rest_mutex_t)0;
     rc = c_rest_ts_queue_destroy(&q3, NULL);
     ASSERT_FALSE(rc != C_REST_ERROR_GENERIC);
-    q3.mutex = real_mutex;
-    ASSERT_EQ(C_REST_OK, c_rest_ts_queue_destroy(&q3, NULL));
+    ASSERT_EQ(C_REST_OK, c_rest_mutex_destroy(real_mutex));
   }
 #endif
 
@@ -255,7 +259,6 @@ TEST test_ts_queue_cases(void) {
     g_mock_tsq_fail = 2;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_ts_queue_init(&tq));
     g_mock_tsq_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_destroy(tq.mutex));
 
     /* 3: push mutex_lock fail */
     ASSERT_EQ(C_REST_OK, c_rest_ts_queue_init(&tq));
@@ -270,7 +273,6 @@ TEST test_ts_queue_cases(void) {
     g_mock_tsq_fail = 5;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_ts_queue_push(&tq, (void *)1));
     g_mock_tsq_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_unlock(tq.mutex));
     ASSERT_EQ(C_REST_OK, c_rest_ts_queue_destroy(&tq, NULL));
 
     /* 4: push cond_signal fail, unlock ok */
@@ -285,7 +287,6 @@ TEST test_ts_queue_cases(void) {
     g_mock_tsq_fail = 5;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_ts_queue_push(&tq, (void *)1));
     g_mock_tsq_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_unlock(tq.mutex));
     ASSERT_EQ(C_REST_OK, c_rest_ts_queue_destroy(&tq, NULL));
 
     /* 6: push normal unlock fail */
@@ -293,7 +294,6 @@ TEST test_ts_queue_cases(void) {
     g_mock_tsq_fail = 6;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_ts_queue_push(&tq, (void *)1));
     g_mock_tsq_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_unlock(tq.mutex));
     ASSERT_EQ(C_REST_OK, c_rest_ts_queue_destroy(&tq, NULL));
 
     /* 7: pop cond_wait fail */
@@ -301,7 +301,6 @@ TEST test_ts_queue_cases(void) {
     g_mock_tsq_fail = 7;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_ts_queue_pop(&tq, &out_val));
     g_mock_tsq_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_unlock(tq.mutex));
     ASSERT_EQ(C_REST_OK, c_rest_ts_queue_destroy(&tq, NULL));
 
     /* 8: pop size==0 unlock fail */
@@ -310,7 +309,6 @@ TEST test_ts_queue_cases(void) {
     g_mock_tsq_fail = 8;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_ts_queue_pop(&tq, &out_val));
     g_mock_tsq_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_unlock(tq.mutex));
     ASSERT_EQ(C_REST_OK, c_rest_ts_queue_destroy(&tq, NULL));
 
     /* 9: close cond_signal fail, unlock ok */
@@ -325,7 +323,6 @@ TEST test_ts_queue_cases(void) {
     g_mock_tsq_fail = 10;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_ts_queue_close(&tq));
     g_mock_tsq_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_unlock(tq.mutex));
     ASSERT_EQ(C_REST_OK, c_rest_ts_queue_destroy(&tq, NULL));
 
     /* 11: close normal unlock fail */
@@ -333,7 +330,6 @@ TEST test_ts_queue_cases(void) {
     g_mock_tsq_fail = 11;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_ts_queue_close(&tq));
     g_mock_tsq_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_unlock(tq.mutex));
     ASSERT_EQ(C_REST_OK, c_rest_ts_queue_destroy(&tq, NULL));
 
     /* 12: destroy unlock fail */
@@ -341,16 +337,12 @@ TEST test_ts_queue_cases(void) {
     g_mock_tsq_fail = 12;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_ts_queue_destroy(&tq, NULL));
     g_mock_tsq_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_unlock(tq.mutex));
-    ASSERT_EQ(C_REST_OK, c_rest_ts_queue_destroy(&tq, NULL));
 
     /* 13: destroy mutex_destroy fail */
     ASSERT_EQ(C_REST_OK, c_rest_ts_queue_init(&tq));
     g_mock_tsq_fail = 13;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_ts_queue_destroy(&tq, NULL));
     g_mock_tsq_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_destroy(tq.mutex));
-    ASSERT_EQ(C_REST_OK, c_rest_cond_destroy(tq.cond));
 
     /* 14: pop normal unlock fail */
     ASSERT_EQ(C_REST_OK, c_rest_ts_queue_init(&tq));
@@ -358,7 +350,6 @@ TEST test_ts_queue_cases(void) {
     g_mock_tsq_fail = 14;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_ts_queue_pop(&tq, &out_val));
     g_mock_tsq_fail = 0;
-    ASSERT_EQ(C_REST_OK, c_rest_mutex_unlock(tq.mutex));
     ASSERT_EQ(C_REST_OK, c_rest_ts_queue_destroy(&tq, NULL));
 
     /* 15: destroy cond_destroy fail */

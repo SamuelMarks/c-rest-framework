@@ -205,6 +205,10 @@ TEST test_platform_cases(void) {
                  C_REST_OK);
 #ifdef C_REST_TESTING_MALLOC_HOOK
     val = 0;
+    g_mock_socket_fail = 303;
+    ASSERT_NEQ(C_REST_OK, c_rest_thread_create(&thread2, thread_func, &val));
+    g_mock_socket_fail = 0;
+
     ASSERT_EQ(C_REST_OK, c_rest_thread_create(&thread2, thread_func, &val));
     g_mock_socket_fail = 302;
     ASSERT_NEQ(C_REST_OK, c_rest_thread_join(thread2));
@@ -244,6 +248,11 @@ TEST test_platform_cases(void) {
   g_malloc_fail_count = 0;
   ASSERT_FALSE(c_rest_mutex_create(&mutex) == C_REST_OK);
   g_malloc_fail_count = -1;
+#if !defined(_WIN32) && !defined(C_REST_NO_THREADS)
+  g_mock_socket_fail = 304;
+  ASSERT_FALSE(c_rest_mutex_create(&mutex) == C_REST_OK);
+  g_mock_socket_fail = 0;
+#endif
 #endif
 
   rc = c_rest_mutex_create(&mutex);
@@ -268,6 +277,11 @@ TEST test_platform_cases(void) {
   g_malloc_fail_count = 0;
   ASSERT_FALSE(c_rest_cond_create(&cond) == C_REST_OK);
   g_malloc_fail_count = -1;
+#if !defined(_WIN32) && !defined(C_REST_NO_THREADS)
+  g_mock_socket_fail = 305;
+  ASSERT_FALSE(c_rest_cond_create(&cond) == C_REST_OK);
+  g_mock_socket_fail = 0;
+#endif
 #endif
 
   rc = c_rest_cond_create(&cond);

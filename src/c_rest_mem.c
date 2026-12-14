@@ -139,12 +139,13 @@ static NO_DISCARD c_rest_error_t add_node(void *ptr, size_t size,
   return C_REST_OK;
 }
 
-static NO_DISCARD c_rest_error_t remove_node(void *ptr) {
+static NO_DISCARD c_rest_error_t remove_node(void *ptr, int *out_can_free) {
   c_rest_mem_node *curr;
   c_rest_mem_node *prev = NULL;
 
   c_rest_error_t rc;
 
+  *out_can_free = 0;
   if (!mem_initialized)
     return C_REST_ERROR_GENERIC;
 
@@ -152,6 +153,7 @@ static NO_DISCARD c_rest_error_t remove_node(void *ptr) {
   if (rc != C_REST_OK)
     return rc;
 
+  *out_can_free = 1;
   curr = mem_list;
   while (curr) {
     if (curr->ptr == ptr) {
@@ -227,7 +229,6 @@ c_rest_error_t c_rest_mem_realloc(void *ptr, size_t size, const char *file,
   if (!mem_initialized) {
     new_ptr = CRF_REALLOC(ptr, size);
     if (!new_ptr) {
-      *real_out = NULL;
       return C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_REALLOC failed");
     }
     *real_out = new_ptr;
@@ -242,11 +243,11 @@ c_rest_error_t c_rest_mem_realloc(void *ptr, size_t size, const char *file,
   }
   if (size == 0) {
     {
+      *real_out = NULL;
       rc = c_rest_mem_free(ptr);
       if (rc != C_REST_OK)
         return rc;
     }
-    *real_out = NULL;
     return C_REST_OK;
   }
 
@@ -263,7 +264,6 @@ c_rest_error_t c_rest_mem_realloc(void *ptr, size_t size, const char *file,
 
   new_ptr = CRF_REALLOC(ptr, size);
   if (!new_ptr) {
-    *real_out = NULL;
     rc = c_rest_mutex_unlock(mem_mutex);
     if (rc != C_REST_OK)
       return rc;
@@ -323,9 +323,14 @@ c_rest_error_t c_rest_mem_free(void *ptr) {
 #endif
 do_free: {
   c_rest_error_t rc;
-  rc = remove_node(ptr);
-  if (rc != C_REST_OK)
+  int can_free = 0;
+  rc = remove_node(ptr, &can_free);
+  if (rc != C_REST_OK) {
+    if (can_free) {
+      CRF_FREE(ptr);
+    }
     return rc;
+  }
   CRF_FREE(ptr);
   return C_REST_OK;
 }
@@ -381,7 +386,7 @@ skip_leaks: { /* No memory leaks detected. */
 c_rest_error_t c_rest_mem_tracker_cleanup(void) {
   c_rest_mem_node *curr;
   c_rest_mem_node *next;
-
+  c_rest_error_t err_rc = C_REST_OK;
   c_rest_error_t rc;
 
   if (!mem_initialized)
@@ -400,12 +405,22 @@ c_rest_error_t c_rest_mem_tracker_cleanup(void) {
   mem_list = NULL;
 
   rc = c_rest_mutex_unlock(mem_mutex);
-  if (rc != C_REST_OK)
-    return rc;
+  if (rc != C_REST_OK) {
+    err_rc = rc;
+    goto mem_cleanup_destroy;
+  }
 
+mem_cleanup_destroy:
   rc = c_rest_mutex_destroy(mem_mutex);
-  if (rc != C_REST_OK)
-    return rc;
+  if (rc != C_REST_OK) {
+    err_rc = rc;
+    goto mem_cleanup_done;
+  }
+
+mem_cleanup_done:
+  mem_mutex = (c_rest_mutex_t)-1;
   mem_initialized = 0;
-  return C_REST_OK;
+  if (err_rc != C_REST_OK)
+    return err_rc;
+  return rc;
 }

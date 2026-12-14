@@ -30,6 +30,7 @@ static void sig_handler(int sig) {
 }
 
 int main(void) {
+  int exit_code = 1;
   struct c_rest_context *ctx = NULL;
   c_rest_router *router = NULL;
   c_rest_error_t rc;
@@ -49,44 +50,35 @@ int main(void) {
   rc = c_rest_router_init(&router);
   if (rc != 0) {
     fprintf(stderr, "Failed to initialize router.\n");
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
+    goto cleanup;
   }
 
   rc = c_rest_set_router(ctx, router);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   rc = c_rest_router_add(router, "GET", "/api/v0/work", handle_work, NULL);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   printf("Forking workers and starting master loop...\n");
   rc = c_rest_run(ctx);
   if (rc != 0) {
     fprintf(stderr, "Framework runtime error.\n");
   }
+  exit_code = 0;
 
   printf("Shutting down...\n");
-  rc = c_rest_router_destroy(router);
-  if (rc != C_REST_OK) {
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
+cleanup:
+  if (router) {
+    rc = c_rest_router_destroy(router);
+    if (rc != C_REST_OK)
+      exit_code = 1;
   }
-  rc = c_rest_destroy(ctx);
-  if (rc != C_REST_OK)
-    return 1;
+  if (ctx) {
+    rc = c_rest_destroy(ctx);
+    if (rc != C_REST_OK)
+      exit_code = 1;
+  }
 
-  return 0;
+  return exit_code;
 }

@@ -39,6 +39,8 @@ static void sig_handler(int sig) {
 }
 
 int main(void) {
+  int exit_code = 1;
+  int tpl_inited = 0;
   struct c_rest_context *ctx = NULL;
   c_rest_router *router = NULL;
   struct c_rest_template_context tpl_ctx;
@@ -55,10 +57,7 @@ int main(void) {
   /* Initialize Router */
   if (c_rest_router_init(&router) != 0) {
     printf("Failed to init router\n");
-    rc = c_rest_destroy(ctx);
-    if (rc != C_REST_OK)
-      return 1;
-    return 1;
+    goto cleanup;
   }
 
   /* Initialize Template */
@@ -67,67 +66,43 @@ int main(void) {
           "<html><head><title>{{title}}</title></head>"
           "<body><h1>{{heading}}</h1><p>{{message}}</p></body></html>") != 0) {
     printf("Failed to init template\n");
-    rc = c_rest_router_destroy(router);
-    if (rc != C_REST_OK) {
-      if (c_rest_destroy(ctx) != C_REST_OK)
-        return 1;
-      return 1;
-    }
-    rc = c_rest_destroy(ctx);
-    if (rc != C_REST_OK)
-      return 1;
-    return 1;
+    goto cleanup;
   }
+  tpl_inited = 1;
 
   /* Register Template Route */
   rc = c_rest_router_add_template(router, "GET", "/", &tpl_ctx,
                                   provide_template_data, NULL);
-  if (rc != C_REST_OK) {
-    rc = c_rest_template_destroy(&tpl_ctx);
-    if (rc != C_REST_OK)
-      return 1;
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   /* Run Server */
   printf("Starting server at http://127.0.0.1:8080/\n");
   rc = c_rest_set_router(ctx, router);
-  if (rc != C_REST_OK) {
-    rc = c_rest_template_destroy(&tpl_ctx);
-    if (rc != C_REST_OK)
-      return 1;
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
   /* c_rest_run(ctx); Uncomment to block and run server */
+  exit_code = 0;
 
   /* Cleanup */
-  rc = c_rest_template_destroy(&tpl_ctx);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
+cleanup:
+  if (tpl_inited) {
+    rc = c_rest_template_destroy(&tpl_ctx);
+    if (rc != C_REST_OK)
+      exit_code = 1;
   }
-  rc = c_rest_router_destroy(router);
-  if (rc != C_REST_OK) {
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
+  if (router) {
+    rc = c_rest_router_destroy(router);
+    if (rc != C_REST_OK)
+      exit_code = 1;
   }
-  rc = c_rest_destroy(ctx);
-  if (rc != C_REST_OK)
-    return 1;
+  if (ctx) {
+    rc = c_rest_destroy(ctx);
+    if (rc != C_REST_OK)
+      exit_code = 1;
+  }
 
-  return 0;
+  return exit_code;
 }
 
 #else

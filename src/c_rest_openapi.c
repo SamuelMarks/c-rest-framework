@@ -21,6 +21,7 @@ c_rest_error_t c_rest_openapi_spec_init(struct c_rest_openapi_spec **out_spec) {
   struct c_rest_openapi_spec *spec;
   if (!out_spec)
     return C_REST_ERROR_GENERIC;
+  *out_spec = NULL;
 
   if (C_REST_MALLOC(sizeof(struct c_rest_openapi_spec), (void **)&spec) != 0) {
     return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
@@ -39,6 +40,92 @@ c_rest_error_t c_rest_openapi_spec_init(struct c_rest_openapi_spec **out_spec) {
   return C_REST_OK;
 }
 
+static void
+free_security_requirements(struct c_rest_openapi_security_requirement *sec,
+                           size_t n_sec) {
+  size_t i;
+  if (!sec)
+    return;
+  for (i = 0; i < n_sec; i++) {
+    size_t k;
+    C_REST_FREE((void *)(sec[i].name));
+    if (sec[i].scopes) {
+      for (k = 0; k < sec[i].n_scopes; k++) {
+        C_REST_FREE((void *)(sec[i].scopes[k]));
+      }
+      C_REST_FREE((void *)(sec[i].scopes));
+    }
+  }
+  C_REST_FREE((void *)(sec));
+}
+
+static void free_servers(struct c_rest_openapi_server *servers,
+                         size_t n_servers) {
+  size_t i, j;
+  if (!servers)
+    return;
+  for (i = 0; i < n_servers; i++) {
+    C_REST_FREE((void *)(servers[i].url));
+    C_REST_FREE((void *)(servers[i].description));
+    if (servers[i].variables) {
+      for (j = 0; j < servers[i].n_variables; j++) {
+        size_t k;
+        C_REST_FREE((void *)(servers[i].variables[j].name));
+        C_REST_FREE((void *)(servers[i].variables[j].default_value));
+        C_REST_FREE((void *)(servers[i].variables[j].description));
+        if (servers[i].variables[j].enum_values) {
+          for (k = 0; k < servers[i].variables[j].n_enum_values; k++) {
+            C_REST_FREE((void *)(servers[i].variables[j].enum_values[k]));
+          }
+          C_REST_FREE((void *)(servers[i].variables[j].enum_values));
+        }
+      }
+      C_REST_FREE((void *)(servers[i].variables));
+    }
+  }
+  C_REST_FREE((void *)(servers));
+}
+
+static void free_oauth_flow(struct c_rest_openapi_oauth_flow *flow) {
+  size_t k;
+  if (!flow)
+    return;
+  C_REST_FREE((void *)(flow->authorization_url));
+  C_REST_FREE((void *)(flow->token_url));
+  C_REST_FREE((void *)(flow->refresh_url));
+  if (flow->scopes_keys) {
+    for (k = 0; k < flow->n_scopes; k++) {
+      C_REST_FREE((void *)(flow->scopes_keys[k]));
+    }
+    C_REST_FREE((void *)(flow->scopes_keys));
+  }
+  if (flow->scopes_values) {
+    for (k = 0; k < flow->n_scopes; k++) {
+      C_REST_FREE((void *)(flow->scopes_values[k]));
+    }
+    C_REST_FREE((void *)(flow->scopes_values));
+  }
+  C_REST_FREE((void *)(flow));
+}
+
+static void free_media_types(struct c_rest_openapi_media_type *values,
+                             const char **keys, size_t n_content) {
+  size_t k;
+  if (values) {
+    for (k = 0; k < n_content; k++) {
+      C_REST_FREE((void *)(values[k].schema.ref_name));
+      C_REST_FREE((void *)(values[k].example));
+    }
+    C_REST_FREE((void *)(values));
+  }
+  if (keys) {
+    for (k = 0; k < n_content; k++) {
+      C_REST_FREE((void *)(keys[k]));
+    }
+    C_REST_FREE((void *)(keys));
+  }
+}
+
 static void free_operation(struct c_rest_openapi_operation *op) {
   size_t i;
 
@@ -53,26 +140,62 @@ static void free_operation(struct c_rest_openapi_operation *op) {
     C_REST_FREE((void *)(op->tags));
   }
 
+  if (op->parameters) {
+    for (i = 0; i < op->n_parameters; i++) {
+      C_REST_FREE((void *)(op->parameters[i].name));
+      C_REST_FREE((void *)(op->parameters[i].in));
+      C_REST_FREE((void *)(op->parameters[i].description));
+      C_REST_FREE((void *)(op->parameters[i].style));
+      C_REST_FREE((void *)(op->parameters[i].schema.ref_name));
+      C_REST_FREE((void *)(op->parameters[i].example));
+    }
+    C_REST_FREE((void *)(op->parameters));
+  }
+
+  if (op->request_body) {
+    C_REST_FREE((void *)(op->request_body->description));
+    free_media_types(op->request_body->content_values,
+                     op->request_body->content_keys,
+                     op->request_body->n_content);
+    C_REST_FREE((void *)(op->request_body));
+  }
+
+  if (op->responses) {
+    for (i = 0; i < op->n_responses; i++) {
+      size_t k;
+      C_REST_FREE((void *)(op->responses[i].status_code));
+      C_REST_FREE((void *)(op->responses[i].description));
+      free_media_types(op->responses[i].content_values,
+                       op->responses[i].content_keys,
+                       op->responses[i].n_content);
+      if (op->responses[i].header_values) {
+        for (k = 0; k < op->responses[i].n_headers; k++) {
+          C_REST_FREE((void *)(op->responses[i].header_values[k].description));
+          C_REST_FREE((void *)(op->responses[i].header_values[k].style));
+          C_REST_FREE(
+              (void *)(op->responses[i].header_values[k].schema.ref_name));
+        }
+        C_REST_FREE((void *)(op->responses[i].header_values));
+      }
+      if (op->responses[i].header_keys) {
+        for (k = 0; k < op->responses[i].n_headers; k++) {
+          C_REST_FREE((void *)(op->responses[i].header_keys[k]));
+        }
+        C_REST_FREE((void *)(op->responses[i].header_keys));
+      }
+    }
+    C_REST_FREE((void *)(op->responses));
+  }
+
   C_REST_FREE((void *)(op->external_docs.description));
   C_REST_FREE((void *)(op->external_docs.url));
 
-  if (op->security) {
-    for (i = 0; i < op->n_security; i++) {
-      size_t k;
-      C_REST_FREE((void *)(op->security[i].name));
-      if (op->security[i].scopes) {
-        for (k = 0; k < op->security[i].n_scopes; k++) {
-          C_REST_FREE((void *)(op->security[i].scopes[k]));
-        }
-        C_REST_FREE((void *)(op->security[i].scopes));
-      }
-    }
-    C_REST_FREE((void *)(op->security));
-  }
+  free_security_requirements(op->security, op->n_security);
+  memset(op, 0, sizeof(*op));
 }
 
 c_rest_error_t c_rest_openapi_spec_destroy(struct c_rest_openapi_spec *spec) {
-  size_t i, j;
+  size_t i;
   if (!spec)
     return C_REST_OK;
 #ifdef C_REST_TESTING_MALLOC_HOOK
@@ -84,7 +207,7 @@ c_rest_error_t c_rest_openapi_spec_destroy(struct c_rest_openapi_spec *spec) {
   C_REST_FREE((void *)(spec->json_schema_dialect));
 
   C_REST_FREE((void *)(spec->info.title));
-  /* summary is not part of struct openapi_info */
+  C_REST_FREE((void *)(spec->info.summary));
   C_REST_FREE((void *)(spec->info.version));
   C_REST_FREE((void *)(spec->info.description));
   C_REST_FREE((void *)(spec->info.terms_of_service));
@@ -95,29 +218,7 @@ c_rest_error_t c_rest_openapi_spec_destroy(struct c_rest_openapi_spec *spec) {
   C_REST_FREE((void *)(spec->info.license.identifier));
   C_REST_FREE((void *)(spec->info.license.url));
 
-  if (spec->servers) {
-    for (i = 0; i < spec->n_servers; i++) {
-      C_REST_FREE((void *)(spec->servers[i].url));
-      C_REST_FREE((void *)(spec->servers[i].description));
-      if (spec->servers[i].variables) {
-        for (j = 0; j < spec->servers[i].n_variables; j++) {
-          size_t k;
-          C_REST_FREE((void *)(spec->servers[i].variables[j].name));
-          C_REST_FREE((void *)(spec->servers[i].variables[j].default_value));
-          C_REST_FREE((void *)(spec->servers[i].variables[j].description));
-          if (spec->servers[i].variables[j].enum_values) {
-            for (k = 0; k < spec->servers[i].variables[j].n_enum_values; k++) {
-              C_REST_FREE(
-                  (void *)(spec->servers[i].variables[j].enum_values[k]));
-            }
-            C_REST_FREE((void *)(spec->servers[i].variables[j].enum_values));
-          }
-        }
-        C_REST_FREE((void *)(spec->servers[i].variables));
-      }
-    }
-    C_REST_FREE((void *)(spec->servers));
-  }
+  free_servers(spec->servers, spec->n_servers);
 
   if (spec->paths) {
     for (i = 0; i < spec->n_paths; i++) {
@@ -125,10 +226,7 @@ c_rest_error_t c_rest_openapi_spec_destroy(struct c_rest_openapi_spec *spec) {
       C_REST_FREE((void *)(p->route));
       C_REST_FREE((void *)(p->summary));
       C_REST_FREE((void *)(p->description));
-
-      /* Server memory in path is identical structure, omit full deep free here
-       * for brevity if it's copied */
-      /* Assuming shallow copy or unimplemented for now per route */
+      free_servers(p->servers, p->n_servers);
       free_operation(&p->get);
       free_operation(&p->post);
       free_operation(&p->put);
@@ -174,19 +272,8 @@ c_rest_error_t c_rest_openapi_spec_destroy(struct c_rest_openapi_spec *spec) {
 
   C_REST_FREE((void *)(spec->swagger_openapi_url));
 
-  if (spec->security) {
-    for (i = 0; i < spec->n_security; i++) {
-      size_t k;
-      C_REST_FREE((void *)(spec->security[i].name));
-      if (spec->security[i].scopes) {
-        for (k = 0; k < spec->security[i].n_scopes; k++) {
-          C_REST_FREE((void *)(spec->security[i].scopes[k]));
-        }
-        C_REST_FREE((void *)(spec->security[i].scopes));
-      }
-    }
-    C_REST_FREE((void *)(spec->security));
-  }
+  free_security_requirements(spec->security, spec->n_security);
+
   if (spec->security_schemes) {
     for (i = 0; i < spec->n_security_schemes; i++) {
       struct c_rest_openapi_security_scheme *s = &spec->security_schemes[i];
@@ -199,69 +286,10 @@ c_rest_error_t c_rest_openapi_spec_destroy(struct c_rest_openapi_spec *spec) {
       C_REST_FREE((void *)(s->bearer_format));
       C_REST_FREE((void *)(s->open_id_connect_url));
 
-      /* Free flows */
-      if (s->flows.implicit) {
-        C_REST_FREE((void *)(s->flows.implicit->authorization_url));
-        C_REST_FREE((void *)(s->flows.implicit->token_url));
-        C_REST_FREE((void *)(s->flows.implicit->refresh_url));
-        if (s->flows.implicit->scopes_keys) {
-          size_t k;
-          for (k = 0; k < s->flows.implicit->n_scopes; k++) {
-            C_REST_FREE((void *)(s->flows.implicit->scopes_keys[k]));
-            C_REST_FREE((void *)(s->flows.implicit->scopes_values[k]));
-          }
-          C_REST_FREE((void *)(s->flows.implicit->scopes_keys));
-          C_REST_FREE((void *)(s->flows.implicit->scopes_values));
-        }
-        C_REST_FREE((void *)(s->flows.implicit));
-      }
-      if (s->flows.password) {
-        C_REST_FREE((void *)(s->flows.password->authorization_url));
-        C_REST_FREE((void *)(s->flows.password->token_url));
-        C_REST_FREE((void *)(s->flows.password->refresh_url));
-        if (s->flows.password->scopes_keys) {
-          size_t k;
-          for (k = 0; k < s->flows.password->n_scopes; k++) {
-            C_REST_FREE((void *)(s->flows.password->scopes_keys[k]));
-            C_REST_FREE((void *)(s->flows.password->scopes_values[k]));
-          }
-          C_REST_FREE((void *)(s->flows.password->scopes_keys));
-          C_REST_FREE((void *)(s->flows.password->scopes_values));
-        }
-        C_REST_FREE((void *)(s->flows.password));
-      }
-      if (s->flows.client_credentials) {
-        C_REST_FREE((void *)(s->flows.client_credentials->authorization_url));
-        C_REST_FREE((void *)(s->flows.client_credentials->token_url));
-        C_REST_FREE((void *)(s->flows.client_credentials->refresh_url));
-        if (s->flows.client_credentials->scopes_keys) {
-          size_t k;
-          for (k = 0; k < s->flows.client_credentials->n_scopes; k++) {
-            C_REST_FREE((void *)(s->flows.client_credentials->scopes_keys[k]));
-            C_REST_FREE(
-                (void *)(s->flows.client_credentials->scopes_values[k]));
-          }
-          C_REST_FREE((void *)(s->flows.client_credentials->scopes_keys));
-          C_REST_FREE((void *)(s->flows.client_credentials->scopes_values));
-        }
-        C_REST_FREE((void *)(s->flows.client_credentials));
-      }
-      if (s->flows.authorization_code) {
-        C_REST_FREE((void *)(s->flows.authorization_code->authorization_url));
-        C_REST_FREE((void *)(s->flows.authorization_code->token_url));
-        C_REST_FREE((void *)(s->flows.authorization_code->refresh_url));
-        if (s->flows.authorization_code->scopes_keys) {
-          size_t k;
-          for (k = 0; k < s->flows.authorization_code->n_scopes; k++) {
-            C_REST_FREE((void *)(s->flows.authorization_code->scopes_keys[k]));
-            C_REST_FREE(
-                (void *)(s->flows.authorization_code->scopes_values[k]));
-          }
-          C_REST_FREE((void *)(s->flows.authorization_code->scopes_keys));
-          C_REST_FREE((void *)(s->flows.authorization_code->scopes_values));
-        }
-        C_REST_FREE((void *)(s->flows.authorization_code));
-      }
+      free_oauth_flow(s->flows.implicit);
+      free_oauth_flow(s->flows.password);
+      free_oauth_flow(s->flows.client_credentials);
+      free_oauth_flow(s->flows.authorization_code);
     }
     C_REST_FREE((void *)(spec->security_schemes));
   }
@@ -289,94 +317,91 @@ static NO_DISCARD c_rest_error_t
 copy_operation(struct c_rest_openapi_operation *dst, const void *src_ptr) {
   const struct c_rest_openapi_operation *src =
       (const struct c_rest_openapi_operation *)src_ptr;
-  c_rest_error_t rc;
+  c_rest_error_t rc = C_REST_OK;
   size_t i;
-  int log_rc = 0;
+
+  free_operation(dst);
 
   rc = copy_string((void *)(size_t)&dst->operation_id, src->operation_id);
   if (rc != C_REST_OK)
-    return rc;
+    goto copy_op_cleanup;
   rc = copy_string((void *)(size_t)&dst->summary, src->summary);
   if (rc != C_REST_OK)
-    return rc;
+    goto copy_op_cleanup;
   rc = copy_string((void *)(size_t)&dst->description, src->description);
   if (rc != C_REST_OK)
-    return rc;
+    goto copy_op_cleanup;
 
   if (src->tags) {
     if (C_REST_MALLOC(sizeof(char *) * src->n_tags, &dst->tags) != 0) {
-      log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
       dst->tags = NULL;
+      rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
+      goto copy_op_cleanup;
     }
-    if (dst->tags) {
-      memset((void *)dst->tags, 0, sizeof(char *) * src->n_tags);
-      dst->n_tags = src->n_tags;
-      for (i = 0; i < src->n_tags; i++) {
-        dst->tags[i] = NULL;
-        rc = copy_string((void *)(size_t)&dst->tags[i], src->tags[i]);
-        if (rc != C_REST_OK)
-          return rc;
-      }
+    memset((void *)dst->tags, 0, sizeof(char *) * src->n_tags);
+    dst->n_tags = src->n_tags;
+    for (i = 0; i < src->n_tags; i++) {
+      dst->tags[i] = NULL;
+      rc = copy_string((void *)(size_t)&dst->tags[i], src->tags[i]);
+      if (rc != C_REST_OK)
+        goto copy_op_cleanup;
     }
   }
-
-  /* copy params done */
-  /* copy params done */
-  /* copy params done */
-  /* copy params done */
 
   dst->deprecated = src->deprecated;
   rc = copy_string((void *)(size_t)&dst->external_docs.description,
                    src->external_docs.description);
   if (rc != C_REST_OK)
-    return rc;
+    goto copy_op_cleanup;
   rc = copy_string((void *)(size_t)&dst->external_docs.url,
                    src->external_docs.url);
   if (rc != C_REST_OK)
-    return rc;
+    goto copy_op_cleanup;
 
   if (src->security) {
     if (C_REST_MALLOC(sizeof(struct c_rest_openapi_security_requirement) *
                           src->n_security,
                       &(dst->security)) != 0) {
-      log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
       dst->security = NULL;
+      rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
+      goto copy_op_cleanup;
     }
-    if (dst->security) {
-      memset(dst->security, 0,
-             sizeof(struct c_rest_openapi_security_requirement) *
-                 src->n_security);
-      dst->n_security = src->n_security;
-      for (i = 0; i < src->n_security; i++) {
-        size_t k;
-        dst->security[i].name = NULL;
-        rc = copy_string((void *)(size_t)&dst->security[i].name,
-                         src->security[i].name);
-        if (rc != C_REST_OK)
-          return rc;
-        if (src->security[i].scopes) {
-          if (C_REST_MALLOC(sizeof(char *) * src->security[i].n_scopes,
-                            &(dst->security[i].scopes)) != 0) {
-            log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
-            dst->security[i].scopes = NULL;
-          }
-          if (dst->security[i].scopes) {
-            memset((void *)dst->security[i].scopes, 0,
-                   sizeof(char *) * src->security[i].n_scopes);
-            dst->security[i].n_scopes = src->security[i].n_scopes;
-            for (k = 0; k < src->security[i].n_scopes; k++) {
-              dst->security[i].scopes[k] = NULL;
-              rc = copy_string((void *)(size_t)&dst->security[i].scopes[k],
-                               src->security[i].scopes[k]);
-              if (rc != C_REST_OK)
-                return rc;
-            }
-          }
-        } /* else { dst->security[i].scopes = NULL; } */
+    memset(dst->security, 0,
+           sizeof(struct c_rest_openapi_security_requirement) *
+               src->n_security);
+    dst->n_security = src->n_security;
+    for (i = 0; i < src->n_security; i++) {
+      size_t k;
+      dst->security[i].name = NULL;
+      rc = copy_string((void *)(size_t)&dst->security[i].name,
+                       src->security[i].name);
+      if (rc != C_REST_OK)
+        goto copy_op_cleanup;
+      if (src->security[i].scopes) {
+        if (C_REST_MALLOC(sizeof(char *) * src->security[i].n_scopes,
+                          &(dst->security[i].scopes)) != 0) {
+          dst->security[i].scopes = NULL;
+          rc = C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
+          goto copy_op_cleanup;
+        }
+        memset((void *)dst->security[i].scopes, 0,
+               sizeof(char *) * src->security[i].n_scopes);
+        dst->security[i].n_scopes = src->security[i].n_scopes;
+        for (k = 0; k < src->security[i].n_scopes; k++) {
+          dst->security[i].scopes[k] = NULL;
+          rc = copy_string((void *)(size_t)&dst->security[i].scopes[k],
+                           src->security[i].scopes[k]);
+          if (rc != C_REST_OK)
+            goto copy_op_cleanup;
+        }
       }
     }
   }
-  return (c_rest_error_t)((int)C_REST_OK | log_rc);
+  return C_REST_OK;
+
+copy_op_cleanup:
+  free_operation(dst);
+  return rc;
 }
 
 c_rest_error_t
@@ -392,44 +417,29 @@ c_rest_openapi_spec_add_component_schema(struct c_rest_openapi_spec *spec,
         spec->capacity_components == 0 ? 8 : spec->capacity_components * 2;
     char **new_keys = NULL;
     char **new_json = NULL;
-    int log_rc = 0;
 
-    if (spec->component_schemas_keys) {
+    if (spec->capacity_components > 0) {
       if (C_REST_REALLOC(spec->component_schemas_keys, sizeof(char *) * new_cap,
                          (void **)&new_keys) != 0) {
-        log_rc |= C_REST_LOG_MSG("C_REST_REALLOC failed");
-        new_keys = NULL;
+        return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_REALLOC failed");
       }
-    } else {
-      if (C_REST_MALLOC(sizeof(char *) * new_cap, (void **)&new_keys) != 0) {
-        log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
-        new_keys = NULL;
-      }
-    }
-
-    if (spec->component_schemas_json) {
+      spec->component_schemas_keys = new_keys;
       if (C_REST_REALLOC(spec->component_schemas_json, sizeof(char *) * new_cap,
                          (void **)&new_json) != 0) {
-        log_rc |= C_REST_LOG_MSG("C_REST_REALLOC failed");
-        new_json = NULL;
+        return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_REALLOC failed");
       }
-    } else {
-      if (C_REST_MALLOC(sizeof(char *) * new_cap, (void **)&new_json) != 0) {
-        log_rc |= C_REST_LOG_MSG("C_REST_MALLOC failed");
-        new_json = NULL;
-      }
-    }
-
-    if (new_keys)
-      spec->component_schemas_keys = new_keys;
-    if (new_json)
       spec->component_schemas_json = new_json;
-
-    if (!new_keys || !new_json) {
-      return (c_rest_error_t)((int)C_REST_ERROR_GENERIC | log_rc);
+    } else {
+      if (C_REST_MALLOC(sizeof(char *) * new_cap, (void **)&new_keys) != 0) {
+        return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+      }
+      if (C_REST_MALLOC(sizeof(char *) * new_cap, (void **)&new_json) != 0) {
+        C_REST_FREE(new_keys);
+        return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
+      }
+      spec->component_schemas_keys = new_keys;
+      spec->component_schemas_json = new_json;
     }
-    spec->component_schemas_keys = new_keys;
-    spec->component_schemas_json = new_json;
     spec->capacity_components = new_cap;
   }
 
@@ -458,8 +468,10 @@ c_rest_openapi_spec_add_path(struct c_rest_openapi_spec *spec,
                              const char *route, const char *method,
                              const struct c_rest_openapi_operation *op) {
   struct c_rest_openapi_path *path = NULL;
+  struct c_rest_openapi_operation *target_op = NULL;
   size_t i;
   c_rest_error_t rc;
+  int created_path = 0;
 
   if (!spec || !route || !method || !op)
     return C_REST_ERROR_GENERIC;
@@ -493,34 +505,50 @@ c_rest_openapi_spec_add_path(struct c_rest_openapi_spec *spec,
       spec->capacity_paths = new_cap;
     }
 
-    path = &spec->paths[spec->n_paths++];
+    path = &spec->paths[spec->n_paths];
     memset(path, 0, sizeof(struct c_rest_openapi_path));
     rc = copy_string((void *)(size_t)&path->route, route);
     if (rc != C_REST_OK)
       return rc;
+    spec->n_paths++;
+    created_path = 1;
   }
 
   if (strcmp(method, "GET") == 0) {
-    return copy_operation(&path->get, op);
+    target_op = &path->get;
   } else if (strcmp(method, "POST") == 0) {
-    return copy_operation(&path->post, op);
+    target_op = &path->post;
   } else if (strcmp(method, "PUT") == 0) {
-    return copy_operation(&path->put, op);
+    target_op = &path->put;
   } else if (strcmp(method, "DELETE") == 0) {
-    return copy_operation(&path->del, op);
+    target_op = &path->del;
   } else if (strcmp(method, "PATCH") == 0) {
-    return copy_operation(&path->patch, op);
+    target_op = &path->patch;
   } else if (strcmp(method, "OPTIONS") == 0) {
-    return copy_operation(&path->options, op);
+    target_op = &path->options;
   } else if (strcmp(method, "HEAD") == 0) {
-    return copy_operation(&path->head, op);
+    target_op = &path->head;
   } else if (strcmp(method, "TRACE") == 0) {
-    return copy_operation(&path->trace, op);
+    target_op = &path->trace;
   } else if (strcmp(method, "QUERY") == 0) {
-    return copy_operation(&path->query, op);
+    target_op = &path->query;
+  }
+
+  if (target_op) {
+    rc = copy_operation(target_op, op);
+    if (rc != C_REST_OK)
+      goto add_path_cleanup;
   }
 
   return C_REST_OK;
+
+add_path_cleanup:
+  if (created_path) {
+    C_REST_FREE((void *)(path->route));
+    memset(path, 0, sizeof(struct c_rest_openapi_path));
+    spec->n_paths--;
+  }
+  return rc;
 }
 
 static void openapi_set_obj_free(JSON_Object *obj, const char *name,
@@ -621,6 +649,7 @@ c_rest_openapi_spec_to_json(const struct c_rest_openapi_spec *spec,
 
   if (!spec || !out_json)
     return C_REST_ERROR_GENERIC;
+  *out_json = NULL;
 
   root_val = json_value_init_object();
   root_obj = json_value_get_object(root_val);
@@ -972,6 +1001,8 @@ c_rest_openapi_spec_to_json(const struct c_rest_openapi_spec *spec,
 
   *out_json = json_serialize_to_string_pretty(root_val);
   json_value_free(root_val);
+  if (!*out_json)
+    return C_REST_ERROR_OOM;
   return C_REST_OK;
 }
 
@@ -1137,6 +1168,7 @@ c_rest_error_t c_rest_enable_swagger_ui(struct c_rest_router *router,
                                         const char *docs_path,
                                         const char *openapi_url) {
   struct c_rest_openapi_spec *spec = NULL;
+  char *url_copy = NULL;
   c_rest_error_t rc;
   if (!router)
     return C_REST_ERROR_GENERIC;
@@ -1153,20 +1185,24 @@ c_rest_error_t c_rest_enable_swagger_ui(struct c_rest_router *router,
   rc = c_rest_router_get_openapi_spec(router, &spec);
   if (rc != C_REST_OK)
     return rc;
-  C_REST_FREE((void *)(spec->swagger_openapi_url));
-  spec->swagger_openapi_url = NULL;
-  if (C_REST_MALLOC(strlen(openapi_url) + 1,
-                    (void **)&spec->swagger_openapi_url) != 0) {
+  if (C_REST_MALLOC(strlen(openapi_url) + 1, (void **)&url_copy) != 0) {
     return C_REST_ERROR_OOM;
   }
 #if defined(_MSC_VER)
-  strcpy_s(spec->swagger_openapi_url, strlen(openapi_url) + 1, openapi_url);
+  strcpy_s(url_copy, strlen(openapi_url) + 1, openapi_url);
 #else
-  strcpy(spec->swagger_openapi_url, openapi_url);
+  strcpy(url_copy, openapi_url);
 #endif
 
-  return c_rest_router_add(router, "GET", docs_path, swagger_ui_handler,
-                           router);
+  rc = c_rest_router_add(router, "GET", docs_path, swagger_ui_handler, router);
+  if (rc != C_REST_OK) {
+    C_REST_FREE((void *)(url_copy));
+    return rc;
+  }
+
+  C_REST_FREE((void *)(spec->swagger_openapi_url));
+  spec->swagger_openapi_url = url_copy;
+  return C_REST_OK;
 }
 #else
 c_rest_error_t c_rest_openapi_spec_init(struct c_rest_openapi_spec **out_spec) {

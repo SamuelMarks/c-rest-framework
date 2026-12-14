@@ -378,6 +378,10 @@ TEST test_modality_vtable_error_branches(void) {
     multi_st.worker_count = 1;
     g_mock_socket_fail = 8;
     ASSERT_NEQ(C_REST_OK, multi_thread_vtable.run(&ctx));
+    workers_arr[0] = (c_rest_thread_t)-1;
+    multi_st.worker_count = 1;
+    g_mock_socket_fail = 4;
+    ASSERT_NEQ(C_REST_OK, multi_thread_vtable.run(&ctx));
     g_mock_socket_fail = 0;
   }
 
@@ -442,6 +446,10 @@ TEST test_modality_vtable_error_branches(void) {
     multi_st.workers = workers_arr;
     multi_st.worker_count = 1;
     ASSERT_NEQ(C_REST_OK, multi_thread_vtable.stop(&ctx));
+    workers_arr[0] = (c_rest_thread_t)-1;
+    multi_st.worker_count = 1;
+    multi_st.server_sock = (c_rest_socket_t)9999;
+    ASSERT_NEQ(C_REST_OK, multi_thread_vtable.stop(&ctx));
 
     multi_st.workers = NULL;
     multi_st.worker_count = 0;
@@ -469,7 +477,7 @@ TEST test_modality_vtable_error_branches(void) {
   ASSERT_NEQ(C_REST_OK, multi_thread_vtable.destroy(&ctx));
 
   ctx.internal_state = &async_st;
-  async_st.evloop = &dummy_evloop;
+  async_st.evloop = NULL;
   async_st.server_sock = (c_rest_socket_t)9999;
   ASSERT_NEQ(C_REST_OK, async_vtable.destroy(&ctx));
 
@@ -536,12 +544,13 @@ TEST test_modality_vtable_error_branches(void) {
     ctx.logger.log_cb = NULL;
     multi_st.workers = NULL;
     multi_st.worker_count = 0;
+    ctx.internal_state = &multi_st;
     ASSERT_EQ(C_REST_OK, multi_thread_vtable.destroy(&ctx));
   }
 
   ctx.internal_state = &async_st;
   async_st.server_sock = C_REST_INVALID_SOCKET;
-  async_st.evloop = &dummy_evloop;
+  async_st.evloop = NULL;
   ctx.logger.log_cb = my_mock_logger_err_cb_internal;
   ASSERT_NEQ(C_REST_OK, async_vtable.destroy(&ctx));
 
@@ -926,6 +935,7 @@ TEST test_modality_handle_connection_and_lifecycle(void) {
     ASSERT_NEQ(C_REST_OK, c_rest_destroy(&mctx));
 
     mctx.db_pool = (void *)1;
+    ASSERT_EQ(C_REST_OK, c_rest_platform_init());
     mctx.logger.log_cb = my_mock_logger_ok_cb_internal;
     ASSERT_EQ(C_REST_OK, c_rest_destroy(&mctx));
     mctx.db_pool = NULL;
@@ -941,6 +951,9 @@ TEST test_modality_handle_connection_and_lifecycle(void) {
   }
 
   ASSERT_NEQ(C_REST_OK, c_rest_init((enum c_rest_modality_type)999, &ctx));
+  g_mock_platform_cleanup_fail = 1;
+  ASSERT_NEQ(C_REST_OK, c_rest_init((enum c_rest_modality_type)999, &ctx));
+  g_mock_platform_cleanup_fail = 0;
 
 #ifdef C_REST_TESTING_MALLOC_HOOK
   {
@@ -1046,8 +1059,6 @@ TEST test_modality_handle_connection_and_lifecycle(void) {
     ASSERT(rc == C_REST_OK || rc == C_REST_ERROR_GENERIC ||
            rc == C_REST_ERROR_NETWORK || rc == C_REST_ERROR_IO ||
            rc == C_REST_ERROR_INVALID_ARG || rc == C_REST_ERROR_OOM);
-    if (rc != C_REST_OK)
-      free(ctx);
   }
 
   /* Specifically test single_process modality headless coverage with logger */
@@ -1080,6 +1091,8 @@ TEST test_modality_handle_connection_and_lifecycle(void) {
   ctx->db_config.connection_string = "invalid_url://";
   g_mock_orm_init_fail = 1;
   ctx->logger.log_cb = NULL;
+  ASSERT_EQ(C_REST_OK, c_rest_orm_cleanup(ctx->db_pool));
+  ctx->db_pool = NULL;
   ASSERT_NEQ(C_REST_OK, c_rest_run(ctx));
 
   g_async_logger_calls = 0;
@@ -1087,11 +1100,23 @@ TEST test_modality_handle_connection_and_lifecycle(void) {
   ASSERT_NEQ(C_REST_OK, c_rest_run(ctx));
   g_mock_orm_init_fail = 0;
 
+  /* Test created_pool rollback when vtable == NULL */
+  ctx->logger.log_cb = NULL;
+  ctx->db_config.connection_string = "sqlite://:memory:";
+  ASSERT_NEQ(C_REST_OK, c_rest_run(ctx));
+  ASSERT_EQ(NULL, ctx->db_pool);
+  g_mock_orm_cleanup_fail = 1;
+  ASSERT_NEQ(C_REST_OK, c_rest_run(ctx));
+  g_mock_orm_cleanup_fail = 0;
+
+  /* Restore a live db_pool so c_rest_destroy below exercises pool teardown */
+  ctx->vtable = &single_process_vtable;
+  ASSERT_EQ(C_REST_OK, c_rest_run(ctx));
+  ctx->vtable = NULL;
+
   ctx->db_config.connection_string = NULL;
   ctx->logger.log_cb = mock_logger_err_cb;
   ASSERT_NEQ(C_REST_OK, c_rest_destroy(ctx));
-  ASSERT_EQ(C_REST_OK, c_rest_orm_cleanup(ctx->db_pool));
-  free(ctx);
 
   /* Test logger failure on dummy destroy/stop */
   ASSERT_EQ(C_REST_OK, c_rest_init(C_REST_MODALITY_SINGLE_PROCESS, &ctx));
@@ -1208,15 +1233,9 @@ TEST test_modality_direct_vtables_and_sockets(void) {
     ASSERT_EQ(C_REST_OK, async_vtable.destroy(&dummy_ctx_gt));
 
     ASSERT_EQ(C_REST_OK, async_vtable.init(&dummy_ctx_gt));
-    {
-      void **ptrs;
-      *(c_rest_socket_t *)dummy_ctx_gt.internal_state = (c_rest_socket_t)9999;
-      ASSERT_NEQ(C_REST_OK, async_vtable.destroy(&dummy_ctx_gt));
-      ptrs = (void **)dummy_ctx_gt.internal_state;
-      free(ptrs[1]);
-      free(dummy_ctx_gt.internal_state);
-      dummy_ctx_gt.internal_state = NULL;
-    }
+    *(c_rest_socket_t *)dummy_ctx_gt.internal_state = (c_rest_socket_t)9999;
+    ASSERT_NEQ(C_REST_OK, async_vtable.destroy(&dummy_ctx_gt));
+    ASSERT_EQ(NULL, dummy_ctx_gt.internal_state);
 
     ASSERT_EQ(C_REST_OK, async_vtable.init(&dummy_ctx_gt));
     {
@@ -1298,8 +1317,33 @@ TEST test_modality_direct_vtables_and_sockets(void) {
     ASSERT_EQ(C_REST_OK, greenthread_vtable.init(&dummy_ctx_gt));
     *(c_rest_socket_t *)dummy_ctx_gt.internal_state = (c_rest_socket_t)9999;
     ASSERT_NEQ(C_REST_OK, greenthread_vtable.destroy(&dummy_ctx_gt));
-    free(dummy_ctx_gt.internal_state);
-    dummy_ctx_gt.internal_state = NULL;
+    ASSERT_EQ(NULL, dummy_ctx_gt.internal_state);
+
+    /* Exercise gt_drain_ring in greenthread_destroy */
+    {
+      struct gt_layout_test {
+        c_rest_socket_t server_sock;
+        volatile int is_running;
+        int active_tasks;
+        int ring_head;
+        int ring_tail;
+        c_rest_socket_t ready_ring[64];
+      };
+      struct gt_layout_test *gts;
+      c_rest_socket_t gt_s2 = C_REST_INVALID_SOCKET;
+      ASSERT_EQ(C_REST_OK, c_rest_socket_create(&gt_s2));
+
+      dummy_ctx_gt.logger.log_cb = NULL;
+      dummy_ctx_gt.internal_state = malloc(sizeof(*gts));
+      gts = (struct gt_layout_test *)dummy_ctx_gt.internal_state;
+      memset(gts, 0, sizeof(*gts));
+      gts->server_sock = C_REST_INVALID_SOCKET;
+      gts->ready_ring[0] = gt_s2;
+      gts->ready_ring[1] = (c_rest_socket_t)9999;
+      gts->ring_tail = 2;
+      gts->active_tasks = 2;
+      ASSERT_NEQ(C_REST_OK, greenthread_vtable.destroy(&dummy_ctx_gt));
+    }
   }
 
   /* message_passing modality direct tests */
@@ -1366,8 +1410,7 @@ TEST test_modality_direct_vtables_and_sockets(void) {
     ASSERT_EQ(C_REST_OK, message_passing_vtable.init(&dummy_ctx_mp));
     *(c_rest_socket_t *)dummy_ctx_mp.internal_state = (c_rest_socket_t)9999;
     ASSERT_NEQ(C_REST_OK, message_passing_vtable.destroy(&dummy_ctx_mp));
-    free(dummy_ctx_mp.internal_state);
-    dummy_ctx_mp.internal_state = NULL;
+    ASSERT_EQ(NULL, dummy_ctx_mp.internal_state);
   }
 
 #if !defined(__EMSCRIPTEN__) && !defined(CDD_DOS)
@@ -1435,8 +1478,7 @@ TEST test_modality_direct_vtables_and_sockets(void) {
     ASSERT_EQ(C_REST_OK, multi_process_vtable.init(&dummy_ctx_mproc));
     *(c_rest_socket_t *)dummy_ctx_mproc.internal_state = (c_rest_socket_t)9999;
     ASSERT_NEQ(C_REST_OK, multi_process_vtable.destroy(&dummy_ctx_mproc));
-    free(dummy_ctx_mproc.internal_state);
-    dummy_ctx_mproc.internal_state = NULL;
+    ASSERT_EQ(NULL, dummy_ctx_mproc.internal_state);
 
     ASSERT_EQ(C_REST_OK, multi_process_vtable.init(&dummy_ctx_mproc));
     {
@@ -1506,8 +1548,6 @@ TEST test_modality_direct_vtables_and_sockets(void) {
         ASSERT(d_rc == C_REST_OK || d_rc == C_REST_ERROR_GENERIC ||
                d_rc == C_REST_ERROR_NETWORK || d_rc == C_REST_ERROR_IO ||
                d_rc == C_REST_ERROR_INVALID_ARG);
-        if (d_rc != C_REST_OK)
-          free(dummy_ctx.internal_state);
       }
     }
 
@@ -1525,8 +1565,6 @@ TEST test_modality_direct_vtables_and_sockets(void) {
       ASSERT(d_rc == C_REST_OK || d_rc == C_REST_ERROR_GENERIC ||
              d_rc == C_REST_ERROR_NETWORK || d_rc == C_REST_ERROR_IO ||
              d_rc == C_REST_ERROR_INVALID_ARG);
-      if (d_rc != C_REST_OK)
-        free(dummy_ctx.internal_state);
     }
 
     /* multi_thread */
@@ -1543,12 +1581,6 @@ TEST test_modality_direct_vtables_and_sockets(void) {
       ASSERT(d_rc == C_REST_OK || d_rc == C_REST_ERROR_GENERIC ||
              d_rc == C_REST_ERROR_NETWORK || d_rc == C_REST_ERROR_IO ||
              d_rc == C_REST_ERROR_INVALID_ARG);
-      if (d_rc != C_REST_OK) {
-        struct my_sync_state *ms =
-            (struct my_sync_state *)dummy_ctx.internal_state;
-        free(ms->workers);
-        free(ms);
-      }
     }
 
     /* multi_thread with free_cb == NULL using static pool */
@@ -1569,12 +1601,6 @@ TEST test_modality_direct_vtables_and_sockets(void) {
       ASSERT(d_rc == C_REST_OK || d_rc == C_REST_ERROR_GENERIC ||
              d_rc == C_REST_ERROR_NETWORK || d_rc == C_REST_ERROR_IO ||
              d_rc == C_REST_ERROR_INVALID_ARG);
-      if (d_rc != C_REST_OK) {
-        struct my_sync_state *ms =
-            (struct my_sync_state *)dummy_ctx.internal_state;
-        free(ms->workers);
-        free(ms);
-      }
     }
   }
 #endif
@@ -1642,6 +1668,24 @@ TEST test_modality_direct_vtables_and_sockets(void) {
 
     {
       c_rest_thread_t dummy_workers[65];
+      memset(dummy_workers, 0, sizeof(dummy_workers));
+      dummy_workers[0] = (c_rest_thread_t)-1;
+      multi_st.server_sock = (c_rest_socket_t)1;
+      multi_st.is_running = 1;
+      multi_st.workers = dummy_workers;
+      multi_st.worker_count = 64;
+      g_mock_socket_fail = 15;
+      ASSERT_NEQ(C_REST_OK, multi_thread_vtable.run(&ctx_err));
+
+      memset(dummy_workers, 0, sizeof(dummy_workers));
+      dummy_workers[0] = (c_rest_thread_t)-1;
+      multi_st.server_sock = (c_rest_socket_t)1;
+      multi_st.is_running = 1;
+      multi_st.workers = dummy_workers;
+      multi_st.worker_count = 64;
+      g_mock_socket_fail = 6;
+      ASSERT_NEQ(C_REST_OK, multi_thread_vtable.run(&ctx_err));
+
       memset(dummy_workers, 0, sizeof(dummy_workers));
       multi_st.server_sock = (c_rest_socket_t)1;
       multi_st.is_running = 1;
@@ -2117,7 +2161,9 @@ TEST test_modality_all_engines_coverage(void) {
     sp_ctx->sp_server_sock = (c_rest_socket_t)12345;
     g_mock_socket_fail = 6;
     ASSERT_NEQ(C_REST_OK, single_process_vtable.destroy(sp_ctx));
+    sp_ctx->sp_server_sock = (c_rest_socket_t)12345;
     g_mock_socket_fail = 115;
+    ASSERT_EQ(C_REST_OK, single_process_vtable.destroy(sp_ctx));
     ASSERT_EQ(C_REST_OK, c_rest_destroy(sp_ctx));
     g_mock_socket_fail = 0;
   }
@@ -2347,6 +2393,9 @@ TEST test_modality_all_engines_coverage(void) {
     g_mock_tsq_fail = 15;
     ASSERT_NEQ(C_REST_OK, message_passing_vtable.run(mp_ctx));
     g_mock_tsq_fail = 0;
+
+    g_mock_socket_fail = 18;
+    ASSERT_NEQ(C_REST_OK, message_passing_vtable.run(mp_ctx));
 
     /* cl_rc fail + qd_rc fail; h_rc fail + qd_rc fail */
     g_mock_socket_fail = 6;

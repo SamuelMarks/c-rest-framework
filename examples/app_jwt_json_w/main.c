@@ -84,6 +84,7 @@ static void sig_handler(int sig) {
 }
 
 int main(void) {
+  int exit_code = 1;
   struct c_rest_context *ctx = NULL;
   struct c_rest_router *router = NULL;
   struct c_rest_jwt_middleware_config jwt_config;
@@ -103,53 +104,31 @@ int main(void) {
   res = c_rest_router_init(&router);
   if (res != 0) {
     printf("Failed to initialize router.\n");
-    rc = c_rest_destroy(ctx);
-    if (rc != C_REST_OK)
-      return 1;
-    return 1;
+    goto cleanup;
   }
 
   /* Init JWT middleware config */
   rc = c_rest_jwt_middleware_config_init(&jwt_config, secret,
                                          sizeof(secret) - 1, my_verify_payload);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   /* Set up routes */
   rc = c_rest_router_add(router, "GET", "/token", generate_token_handler,
                          (void *)secret);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   /* Add middleware to the protected route */
   rc = c_rest_router_use(router, "/protected", c_rest_jwt_middleware,
                          &jwt_config);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
+
   rc = c_rest_router_add(router, "GET", "/protected", protected_route_handler,
                          NULL);
-  if (rc != C_REST_OK) {
-    if (c_rest_router_destroy(router) != C_REST_OK)
-      return 1;
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
-  }
+  if (rc != C_REST_OK)
+    goto cleanup;
 
   /* Attach router to context */
   ctx->router = router;
@@ -158,17 +137,20 @@ int main(void) {
          "c_rest_listen().\n");
   printf("Run the application and navigate to /token to get a token, then pass "
          "it to /protected as a Bearer token.\n");
+  exit_code = 0;
 
-  rc = c_rest_router_destroy(router);
-  if (rc != C_REST_OK) {
-    if (c_rest_destroy(ctx) != C_REST_OK)
-      return 1;
-    return 1;
+cleanup:
+  if (router) {
+    rc = c_rest_router_destroy(router);
+    if (rc != C_REST_OK)
+      exit_code = 1;
   }
-  rc = c_rest_destroy(ctx);
-  if (rc != C_REST_OK)
-    return 1;
-  return 0;
+  if (ctx) {
+    rc = c_rest_destroy(ctx);
+    if (rc != C_REST_OK)
+      exit_code = 1;
+  }
+  return exit_code;
 }
 
 #else
