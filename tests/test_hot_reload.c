@@ -397,20 +397,48 @@ TEST test_hot_reload_logger(void) {
   {
     res = (int)c_rest_hot_reload_init(&ctx, &logger);
     ASSERT_EQ(C_REST_OK, res);
+#ifdef C_REST_NO_THREADS
     ctx->watcher_thread = (c_rest_thread_t)1;
+#else
+    res = (int)c_rest_hot_reload_start(ctx, dummy_reload_callback, NULL);
+    ASSERT_EQ(C_REST_OK, res);
+#endif
     g_mock_hot_reload_fail = 1;
     res = (int)c_rest_hot_reload_destroy(ctx);
     ASSERT_EQ(C_REST_ERROR_GENERIC, res);
+    g_mock_hot_reload_fail = 0;
 
     /* Also test join failure with logger returning error */
     res = (int)c_rest_hot_reload_init(&ctx, &logger);
     ASSERT_EQ(C_REST_OK, res);
+#ifdef C_REST_NO_THREADS
     ctx->watcher_thread = (c_rest_thread_t)1;
+#else
+    res = (int)c_rest_hot_reload_start(ctx, dummy_reload_callback, NULL);
+    ASSERT_EQ(C_REST_OK, res);
+#endif
     ctx->logger = &err_logger;
     g_mock_hot_reload_fail = 1;
     res = (int)c_rest_hot_reload_destroy(ctx);
     ASSERT_EQ(C_REST_ERROR_GENERIC, res);
     g_mock_hot_reload_fail = 0;
+
+#ifndef C_REST_NO_THREADS
+    /* Test start failure when post-start log fails (both join ok & join fail)
+     */
+    res = (int)c_rest_hot_reload_init(&ctx, &err_logger);
+    ASSERT_EQ(C_REST_ERROR_GENERIC, res);
+    res = (int)c_rest_hot_reload_init(&ctx, NULL);
+    ASSERT_EQ(C_REST_OK, res);
+    ctx->logger = &err_logger;
+    res = (int)c_rest_hot_reload_start(ctx, dummy_reload_callback, NULL);
+    ASSERT_EQ(C_REST_ERROR_GENERIC, res);
+    g_mock_hot_reload_fail = 1;
+    res = (int)c_rest_hot_reload_start(ctx, dummy_reload_callback, NULL);
+    ASSERT_EQ(C_REST_ERROR_GENERIC, res);
+    g_mock_hot_reload_fail = 0;
+    ASSERT_EQ(C_REST_OK, (int)c_rest_hot_reload_destroy(ctx));
+#endif
 
     /* Test init failure when logger fails */
     res = (int)c_rest_hot_reload_init(&ctx, &err_logger);
@@ -605,8 +633,8 @@ TEST test_hot_reload_sse_routes(void) {
     int fds[2];
     int sp_rc = socketpair(AF_UNIX, SOCK_STREAM, 0, fds);
     ASSERT_EQ(0, sp_rc);
-    accepted_sock = (c_rest_socket_t)fds[0];
-    client_sock = (c_rest_socket_t)fds[1];
+    accepted_sock = (c_rest_socket_t)(ptrdiff_t)fds[0];
+    client_sock = (c_rest_socket_t)(ptrdiff_t)fds[1];
   }
 #else
 #ifdef C_REST_TESTING_MALLOC_HOOK

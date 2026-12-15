@@ -1442,6 +1442,42 @@ TEST test_request_response_functional(void) {
     ASSERT_NEQ(NULL, res.body);
     ASSERT_NEQ(NULL, strstr(res.body, "\"access_token\":\"test_token_123\""));
     ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
+
+    /* Edge & OOM cleanup branches in c_rest_response_json_dict */
+    ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_response_json_dict(&res, NULL, 1));
+    pairs[0].str_val = NULL;
+    pairs[2].bool_val = 0;
+    res.headers_sent = 0;
+    ASSERT_EQ(C_REST_OK, c_rest_response_json_dict(&res, pairs, 3));
+    ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
+
+    pairs[0].key = NULL;
+    res.headers_sent = 0;
+    ASSERT_EQ(C_REST_ERROR_INVALID_ARG,
+              c_rest_response_json_dict(&res, pairs, 1));
+    pairs[0].key = "access_token";
+
+#ifdef C_REST_TESTING_MALLOC_HOOK
+    {
+      int j_oom;
+      c_rest_error_t dict_rc;
+      for (j_oom = 1; j_oom <= 10; j_oom++) {
+        res.headers_sent = 0;
+        g_rr_fail_malloc_at = -1;
+        fail_malloc_n(0);
+        g_rr_fail_malloc_at = j_oom;
+        json_set_allocation_functions(fail_malloc_n, test_c_rest_internal_free);
+        dict_rc = c_rest_response_json_dict(&res, pairs, 4);
+        json_set_allocation_functions(test_c_rest_default_malloc,
+                                      test_c_rest_internal_free);
+        g_rr_fail_malloc_at = 0;
+        ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
+        if (dict_rc == C_REST_OK) {
+          break;
+        }
+      }
+    }
+#endif
   }
 
   /* Test URL Encoded Parsing */

@@ -511,6 +511,7 @@ c_rest_error_t c_rest_client_url_encode(const char *in_str, char **out_str) {
   if (!in_str || !out_str)
     return C_REST_ERROR_GENERIC;
 
+  *out_str = NULL;
   len = strlen(in_str);
   out = NULL;
   if (C_REST_MALLOC(len * 3 + 1, &out) != C_REST_OK)
@@ -573,6 +574,7 @@ c_rest_error_t c_rest_client_url_decode(const char *in_str, char **out_str) {
   if (!in_str || !out_str)
     return C_REST_ERROR_GENERIC;
 
+  *out_str = NULL;
   len = strlen(in_str);
   out = NULL;
   if (C_REST_MALLOC(len + 1, &out) != C_REST_OK)
@@ -720,28 +722,6 @@ c_rest_error_t c_rest_client_build_form_urlencoded(
   return C_REST_OK;
 }
 
-#ifdef C_REST_TESTING_MALLOC_HOOK
-static void form_fields_raw_free(struct c_rest_client_form_field *fields,
-                                 size_t num_fields) {
-  size_t j;
-  for (j = 0; j < num_fields; ++j) {
-    C_REST_FREE((void *)(fields[j].key));
-    C_REST_FREE((void *)(fields[j].value));
-  }
-  C_REST_FREE((void *)(fields));
-}
-
-static void headers_raw_free(struct c_rest_client_header *headers,
-                             size_t count) {
-  size_t j;
-  for (j = 0; j < count; ++j) {
-    C_REST_FREE((void *)(headers[j].key));
-    C_REST_FREE((void *)(headers[j].value));
-  }
-  C_REST_FREE((void *)(headers));
-}
-#endif
-
 c_rest_error_t c_rest_proxy_request(const char *target_url, void *req,
                                     void *res) {
   c_rest_error_t rc;
@@ -771,9 +751,8 @@ proxy_cleanup:;
 #ifdef C_REST_TESTING_MALLOC_HOOK
     free_rc = crf_seam_client_res_free_hook();
     if (free_rc != C_REST_OK && !c_res) {
-      c_res = (struct c_rest_client_response *)test_c_rest_default_malloc(
-          sizeof(struct c_rest_client_response));
-      memset(c_res, 0, sizeof(struct c_rest_client_response));
+      c_res = (struct c_rest_client_response *)test_c_rest_default_calloc(
+          1, sizeof(struct c_rest_client_response));
     }
 #endif
     if (c_res) {
@@ -917,9 +896,6 @@ form_parse_cleanup:
   {
     c_rest_error_t free_rc = c_rest_client_form_fields_free(fields, count);
     if (free_rc != C_REST_OK) {
-#ifdef C_REST_TESTING_MALLOC_HOOK
-      form_fields_raw_free(fields, count);
-#endif
       return free_rc;
     }
   }
@@ -930,11 +906,6 @@ c_rest_error_t
 c_rest_client_form_fields_free(struct c_rest_client_form_field *fields,
                                size_t num_fields) {
   size_t i;
-#ifdef C_REST_TESTING_MALLOC_HOOK
-  c_rest_error_t seam_rc = crf_seam_client_form_free_hook();
-  if (seam_rc != C_REST_OK)
-    return seam_rc;
-#endif
   if (!fields)
     return C_REST_ERROR_GENERIC;
   for (i = 0; i < num_fields; ++i) {
@@ -944,7 +915,11 @@ c_rest_client_form_fields_free(struct c_rest_client_form_field *fields,
       C_REST_FREE((void *)(fields[i].value));
   }
   C_REST_FREE((void *)(fields));
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  return crf_seam_client_form_free_hook();
+#else
   return C_REST_OK;
+#endif
 }
 
 c_rest_error_t c_rest_client_header_set(struct c_rest_client_header **headers,
@@ -1010,11 +985,6 @@ c_rest_error_t c_rest_client_header_set(struct c_rest_client_header **headers,
 c_rest_error_t c_rest_client_headers_free(struct c_rest_client_header *headers,
                                           size_t headers_count) {
   size_t i;
-#ifdef C_REST_TESTING_MALLOC_HOOK
-  c_rest_error_t seam_rc = crf_seam_client_headers_free_hook();
-  if (seam_rc != C_REST_OK)
-    return seam_rc;
-#endif
   if (!headers)
     return C_REST_ERROR_GENERIC;
   for (i = 0; i < headers_count; ++i) {
@@ -1024,7 +994,11 @@ c_rest_error_t c_rest_client_headers_free(struct c_rest_client_header *headers,
       C_REST_FREE((void *)(headers[i].value));
   }
   C_REST_FREE((void *)(headers));
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  return crf_seam_client_headers_free_hook();
+#else
   return C_REST_OK;
+#endif
 }
 
 c_rest_error_t c_rest_client_build_auth_basic(const char *username,
@@ -1041,6 +1015,7 @@ c_rest_error_t c_rest_client_build_auth_basic(const char *username,
   if (!username || !password || !out_header)
     return C_REST_ERROR_GENERIC;
 
+  *out_header = NULL;
   ulen = strlen(username);
   plen = strlen(password);
   clen = ulen + plen + 1;
@@ -1193,17 +1168,18 @@ post_form_cleanup:
   if (all_headers) {
     rc = c_rest_client_headers_free(all_headers, all_headers_count);
     if (rc != C_REST_OK) {
-#ifdef C_REST_TESTING_MALLOC_HOOK
-      headers_raw_free(all_headers, all_headers_count);
-#endif
-      err_rc = rc;
+      if (err_rc == C_REST_OK) {
+        err_rc = rc;
+      }
     }
   }
   if (err_rc != C_REST_OK) {
     if (out_res && *out_res) {
-      err_rc = (c_rest_error_t)((int)err_rc |
-                                (int)c_rest_client_response_free(*out_res));
+      c_rest_error_t free_res_rc = c_rest_client_response_free(*out_res);
       *out_res = NULL;
+      if (free_res_rc != C_REST_OK) {
+        return free_res_rc;
+      }
     }
     return err_rc;
   }

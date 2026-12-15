@@ -346,17 +346,32 @@ TEST test_client_mocks_and_null_guards(void) {
       ASSERT_NEQ(C_REST_OK, c_rest_client_build_auth_basic("u", "p", &t_hdr));
       g_mock_client_fail = 0;
 
+      {
+        struct c_rest_client_header *heap_hdrs = NULL;
+        size_t heap_hdrs_cnt = 0;
+        ASSERT_EQ(C_REST_OK, c_rest_client_header_set(
+                                 &heap_hdrs, &heap_hdrs_cnt, "k", "v"));
+        g_mock_client_fail = 40;
+        ASSERT_NEQ(C_REST_OK,
+                   c_rest_client_headers_free(heap_hdrs, heap_hdrs_cnt));
+        g_mock_client_fail = 0;
+      }
+
       t_hdrs[0].key = "k";
       t_hdrs[0].value = "v";
-      g_mock_client_fail = 40;
-      ASSERT_NEQ(C_REST_OK, c_rest_client_headers_free(t_hdrs, 1));
-      g_mock_client_fail = 0;
-
       t_ff[0].key = "k";
       t_ff[0].value = "v";
       g_mock_client_fail = 40;
       ASSERT_NEQ(C_REST_OK, c_rest_client_post_form_sync(tc, "http://a", t_hdrs,
                                                          1, t_ff, 1, &t_sr));
+      {
+        http_send_fn old_send = tc->client.send;
+        tc->client.send = mock_send_full;
+        g_mock_client_fail = 47;
+        ASSERT_NEQ(C_REST_OK, c_rest_client_post_form_sync(
+                                  tc, "http://a", t_hdrs, 1, t_ff, 1, &t_sr));
+        tc->client.send = old_send;
+      }
       g_mock_client_fail = 0;
 
       ASSERT_EQ(C_REST_OK, c_rest_client_url_encode("\xBB", &t_enc));
@@ -420,13 +435,17 @@ TEST test_client_mocks_and_null_guards(void) {
         g_mock_client_fail = 0;
       }
 
-      /* Post form sync with headers_free fail and request_sync success */
+      /* Post form sync with headers_free fail and request_sync success + fail
+       */
       {
         http_send_fn old_send = tc->client.send;
         tc->client.send = mock_send_full;
         t_ff[0].key = "k";
         t_ff[0].value = "v";
         g_mock_client_fail = 40;
+        ASSERT_NEQ(C_REST_OK, c_rest_client_post_form_sync(tc, "http://a", NULL,
+                                                           0, t_ff, 1, &t_sr));
+        tc->client.send = NULL;
         ASSERT_NEQ(C_REST_OK, c_rest_client_post_form_sync(tc, "http://a", NULL,
                                                            0, t_ff, 1, &t_sr));
         g_mock_client_fail = 0;
@@ -459,10 +478,13 @@ TEST test_client_mocks_and_null_guards(void) {
         struct c_rest_client_form_field *bad_ff = NULL;
         size_t bad_count = 0;
         ASSERT_NEQ(C_REST_OK, c_rest_client_form_fields_free(NULL, 0));
+        ASSERT_EQ(C_REST_OK, c_rest_client_parse_form_urlencoded("a=1", &bad_ff,
+                                                                 &bad_count));
         g_mock_client_fail = 41;
         ASSERT_NEQ(C_REST_OK,
-                   c_rest_client_form_fields_free(
-                       tc ? (struct c_rest_client_form_field *)1 : NULL, 0));
+                   c_rest_client_form_fields_free(bad_ff, bad_count));
+        bad_ff = NULL;
+        bad_count = 0;
         g_mock_client_fail = 43;
         ASSERT_NEQ(C_REST_OK, c_rest_client_parse_form_urlencoded(
                                   "a=1", &bad_ff, &bad_count));

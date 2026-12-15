@@ -152,6 +152,14 @@ NO_DISCARD C_REST_EXPORT extern c_rest_error_t
 crf_seam_tls_write(size_t len, size_t *out_written, int *out_intercepted);
 
 /**
+ * @brief Seam hook for c_rest_tls_accept partial connection fault injection.
+ * @param out_intercepted Set to 1 when intercepted, 0 otherwise.
+ * @return Injected error code when intercepted, C_REST_OK otherwise.
+ */
+NO_DISCARD C_REST_EXPORT extern c_rest_error_t
+crf_seam_tls_accept_hook(int *out_intercepted);
+
+/**
  * @brief Seam hook for c_rest_tls_close fault injection.
  * @return C_REST_OK when not triggered, error code otherwise.
  */

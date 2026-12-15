@@ -226,12 +226,21 @@ static NO_DISCARD c_rest_error_t sync_run(struct c_rest_context *ctx) {
         struct c_rest_tls_connection *tls_conn = NULL;
         handle_rc = c_rest_tls_accept(ctx->tls_ctx, client_sock, &tls_conn);
         if (handle_rc != C_REST_OK) {
-          goto sync_close_client;
+          goto sync_tls_err_close;
         }
         handle_rc = c_rest_tls_close(tls_conn);
         if (handle_rc != C_REST_OK) {
           goto sync_close_client;
         }
+        goto sync_close_client;
+      sync_tls_err_close:
+        if (tls_conn) {
+          rc = c_rest_tls_close(tls_conn);
+          if (rc != C_REST_OK) {
+            goto sync_close_client;
+          }
+        }
+        goto sync_close_client;
       } else {
         handle_rc = c_rest_handle_connection(ctx, client_sock);
         if (handle_rc != C_REST_OK) {

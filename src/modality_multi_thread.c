@@ -110,7 +110,9 @@ join_all_workers(struct multi_thread_state *state) {
         rc = c_rest_thread_join(th);
         if (rc != C_REST_OK) {
           err_rc = rc;
+          goto join_next_worker;
         }
+      join_next_worker:;
       }
     }
   }
@@ -261,39 +263,79 @@ static NO_DISCARD c_rest_error_t multi_thread_run(struct c_rest_context *ctx) {
 #endif
 
   if (state->server_sock == C_REST_INVALID_SOCKET) {
-    rc = c_rest_socket_create(&state->server_sock);
-    if (rc != C_REST_OK) {
-      fprintf(stderr, "MULTI_THREAD: Failed to create socket\n");
-      err_rc = rc;
-      goto mt_run_cleanup;
-    }
-
-    rc = c_rest_socket_bind(state->server_sock, ctx->listen_address,
-                            ctx->listen_port);
-    if (rc != C_REST_OK) {
-      c_rest_socket_t sock_to_close = state->server_sock;
-      fprintf(stderr, "MULTI_THREAD: Failed to bind socket to %s:%d\n",
-              ctx->listen_address, ctx->listen_port);
-      state->server_sock = C_REST_INVALID_SOCKET;
-      err_rc = c_rest_socket_close(sock_to_close);
-      if (err_rc != C_REST_OK) {
+#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
+    if (ctx->cm_env) {
+      rc = cm_socket_create(ctx->cm_env, &state->server_sock);
+      if (rc != C_REST_OK) {
+        fprintf(stderr, "MULTI_THREAD: Failed to create socket\n");
+        err_rc = rc;
         goto mt_run_cleanup;
       }
-      err_rc = rc;
-      goto mt_run_cleanup;
-    }
 
-    rc = c_rest_socket_listen(state->server_sock, 128);
-    if (rc != C_REST_OK) {
-      c_rest_socket_t sock_to_close = state->server_sock;
-      fprintf(stderr, "MULTI_THREAD: Failed to listen on socket\n");
-      state->server_sock = C_REST_INVALID_SOCKET;
-      err_rc = c_rest_socket_close(sock_to_close);
-      if (err_rc != C_REST_OK) {
+      rc = cm_socket_bind(ctx->cm_env, state->server_sock, ctx->listen_address,
+                          ctx->listen_port);
+      if (rc != C_REST_OK) {
+        c_rest_socket_t sock_to_close = state->server_sock;
+        fprintf(stderr, "MULTI_THREAD: Failed to bind socket to %s:%d\n",
+                ctx->listen_address, ctx->listen_port);
+        state->server_sock = C_REST_INVALID_SOCKET;
+        err_rc = cm_socket_close(ctx->cm_env, sock_to_close);
+        if (err_rc != C_REST_OK) {
+          goto mt_run_cleanup;
+        }
+        err_rc = rc;
         goto mt_run_cleanup;
       }
-      err_rc = rc;
-      goto mt_run_cleanup;
+
+      rc = cm_socket_listen(ctx->cm_env, state->server_sock, 128);
+      if (rc != C_REST_OK) {
+        c_rest_socket_t sock_to_close = state->server_sock;
+        fprintf(stderr, "MULTI_THREAD: Failed to listen on socket\n");
+        state->server_sock = C_REST_INVALID_SOCKET;
+        err_rc = cm_socket_close(ctx->cm_env, sock_to_close);
+        if (err_rc != C_REST_OK) {
+          goto mt_run_cleanup;
+        }
+        err_rc = rc;
+        goto mt_run_cleanup;
+      }
+    } else
+#endif
+    {
+      rc = c_rest_socket_create(&state->server_sock);
+      if (rc != C_REST_OK) {
+        fprintf(stderr, "MULTI_THREAD: Failed to create socket\n");
+        err_rc = rc;
+        goto mt_run_cleanup;
+      }
+
+      rc = c_rest_socket_bind(state->server_sock, ctx->listen_address,
+                              ctx->listen_port);
+      if (rc != C_REST_OK) {
+        c_rest_socket_t sock_to_close = state->server_sock;
+        fprintf(stderr, "MULTI_THREAD: Failed to bind socket to %s:%d\n",
+                ctx->listen_address, ctx->listen_port);
+        state->server_sock = C_REST_INVALID_SOCKET;
+        err_rc = c_rest_socket_close(sock_to_close);
+        if (err_rc != C_REST_OK) {
+          goto mt_run_cleanup;
+        }
+        err_rc = rc;
+        goto mt_run_cleanup;
+      }
+
+      rc = c_rest_socket_listen(state->server_sock, 128);
+      if (rc != C_REST_OK) {
+        c_rest_socket_t sock_to_close = state->server_sock;
+        fprintf(stderr, "MULTI_THREAD: Failed to listen on socket\n");
+        state->server_sock = C_REST_INVALID_SOCKET;
+        err_rc = c_rest_socket_close(sock_to_close);
+        if (err_rc != C_REST_OK) {
+          goto mt_run_cleanup;
+        }
+        err_rc = rc;
+        goto mt_run_cleanup;
+      }
     }
   }
 

@@ -112,8 +112,7 @@ mock_oauth2_http_send(struct HttpTransportContext *ctx,
     return C_ABSTRACT_HTTP_ERR_IO;
   }
   if (g_mock_client_send_err_with_res) {
-    r = (struct HttpResponse *)malloc(sizeof(struct HttpResponse));
-    memset(r, 0, sizeof(*r));
+    r = (struct HttpResponse *)calloc(1, sizeof(struct HttpResponse));
     *res = r;
     return C_ABSTRACT_HTTP_ERR_IO;
   }
@@ -122,14 +121,13 @@ mock_oauth2_http_send(struct HttpTransportContext *ctx,
     return C_ABSTRACT_HTTP_SUCCESS;
   }
 
-  r = (struct HttpResponse *)malloc(sizeof(struct HttpResponse));
-  memset(r, 0, sizeof(*r));
+  r = (struct HttpResponse *)calloc(1, sizeof(struct HttpResponse));
   r->status_code = g_mock_client_status;
 
   if (g_mock_client_body) {
     size_t blen = strlen(g_mock_client_body);
-    r->body_len = blen;
     r->body = malloc(blen + 1);
+    r->body_len = blen;
     memcpy(r->body, g_mock_client_body, blen + 1);
   }
 
@@ -571,8 +569,37 @@ TEST test_server_init(void) {
   ASSERT_EQ(0, oauth2_server_init(router, db));
   router->openapi_spec = saved_spec;
 
-  /* Server init WITH OpenAPI spec initialized on router */
+  /* Server init WITH OpenAPI spec initialized on router (and re-init cleanup)
+   */
   ASSERT_EQ(0, oauth2_server_init(router_with_openapi, db));
+  ASSERT_EQ(0, oauth2_server_init(router_with_openapi, db));
+
+  /* OOM rollback sweep across every allocation in oauth2_server_init */
+  {
+    int fail_idx;
+    for (fail_idx = 1; fail_idx <= 75; fail_idx++) {
+      c_rest_router *r_oom = NULL;
+      c_rest_error_t init_rc;
+      ASSERT_EQ(C_REST_OK, c_rest_router_init(&r_oom));
+      ASSERT_EQ(C_REST_OK,
+                c_rest_enable_openapi(r_oom, "/api/v0/openapi.json"));
+      g_test_alloc_count = 0;
+      g_test_fail_at = fail_idx;
+      g_crf_malloc_hook = fail_malloc_at_n;
+      init_rc = oauth2_server_init(r_oom, db);
+      g_crf_malloc_hook = NULL;
+      if (init_rc != C_REST_OK) {
+        ASSERT_EQ(0, (int)r_oom->openapi_spec->n_security_schemes);
+        ASSERT_EQ(NULL, r_oom->openapi_spec->security_schemes);
+        ASSERT_EQ(0, (int)r_oom->openapi_spec->n_security);
+        ASSERT_EQ(NULL, r_oom->openapi_spec->security);
+      }
+      ASSERT_EQ(C_REST_OK, c_rest_router_destroy(r_oom));
+      if (init_rc == C_REST_OK) {
+        break;
+      }
+    }
+  }
 
   ASSERT_EQ(C_REST_OK, c_rest_router_destroy(router));
   ASSERT_EQ(C_REST_OK, c_rest_router_destroy(router_with_openapi));

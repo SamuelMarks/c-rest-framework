@@ -93,6 +93,7 @@ c_rest_error_t c_rest_tls_context_init(struct c_rest_tls_context **out_ctx) {
   struct c_rest_tls_context *ctx = NULL;
   if (!out_ctx)
     return C_REST_ERROR_INVALID_ARG;
+  *out_ctx = NULL;
   if (C_REST_MALLOC(sizeof(struct c_rest_tls_context), &ctx) != C_REST_OK)
     return C_REST_ERROR_GENERIC;
   memset(ctx, 0, sizeof(struct c_rest_tls_context));
@@ -227,6 +228,8 @@ c_rest_error_t c_rest_tls_load_key(struct c_rest_tls_context *ctx,
   if (SSL_CTX_use_PrivateKey_file(ctx->ctx, key_path, SSL_FILETYPE_PEM) <= 0)
     return C_REST_ERROR_GENERIC;
 #elif defined(C_REST_USE_MBEDTLS)
+  if (!ctx || !key_path)
+    return C_REST_ERROR_GENERIC;
 #if MBEDTLS_VERSION_MAJOR >= 3
   if (mbedtls_pk_parse_keyfile(&ctx->pkey, key_path, NULL,
                                mbedtls_ctr_drbg_random, &ctx->ctr_drbg) != 0)
@@ -235,8 +238,11 @@ c_rest_error_t c_rest_tls_load_key(struct c_rest_tls_context *ctx,
   if (mbedtls_pk_parse_keyfile(&ctx->pkey, key_path, NULL) != 0)
     return C_REST_ERROR_GENERIC;
 #endif
-  if (mbedtls_ssl_conf_own_cert(&ctx->conf, &ctx->cert, &ctx->pkey) != 0)
+  if (mbedtls_ssl_conf_own_cert(&ctx->conf, &ctx->cert, &ctx->pkey) != 0) {
+    mbedtls_pk_free(&ctx->pkey);
+    mbedtls_pk_init(&ctx->pkey);
     return C_REST_ERROR_GENERIC;
+  }
 #elif defined(C_REST_USE_WOLFSSL)
   if (wolfSSL_CTX_use_PrivateKey_file(ctx->ctx, key_path,
                                       WOLFSSL_FILETYPE_PEM) != WOLFSSL_SUCCESS)
@@ -307,6 +313,16 @@ c_rest_error_t c_rest_tls_accept(struct c_rest_tls_context *ctx,
     return C_REST_ERROR_GENERIC;
   memset(conn, 0, sizeof(*conn));
   conn->sock = sock;
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  {
+    int intercepted = 0;
+    c_rest_error_t seam_rc = crf_seam_tls_accept_hook(&intercepted);
+    if (intercepted) {
+      *out_conn = conn;
+      return seam_rc;
+    }
+  }
+#endif
 
 #if defined(C_REST_USE_OPENSSL) || defined(C_REST_USE_LIBRESSL) ||             \
     defined(C_REST_USE_BORINGSSL)
@@ -400,16 +416,18 @@ c_rest_error_t c_rest_tls_accept(struct c_rest_tls_context *ctx,
   }
 
   {
-    s2n_blocked_status blocked;
+    s2n_blocked_status blocked = S2N_NOT_BLOCKED;
     ret = s2n_negotiate(conn->conn, &blocked);
     if (ret < 0) {
-      if (blocked == S2N_BLOCKED_ON_READ) {
-        *out_conn = conn;
-        return C_REST_TLS_WANT_READ;
-      }
-      if (blocked == S2N_BLOCKED_ON_WRITE) {
-        *out_conn = conn;
-        return C_REST_TLS_WANT_WRITE;
+      if (s2n_error_get_type(s2n_errno) == S2N_ERR_T_BLOCKED) {
+        if (blocked == S2N_BLOCKED_ON_READ) {
+          *out_conn = conn;
+          return C_REST_TLS_WANT_READ;
+        }
+        if (blocked == S2N_BLOCKED_ON_WRITE) {
+          *out_conn = conn;
+          return C_REST_TLS_WANT_WRITE;
+        }
       }
       s2n_connection_free(conn->conn);
       C_REST_FREE((void *)(conn));
@@ -576,17 +594,24 @@ c_rest_error_t c_rest_tls_close(struct c_rest_tls_connection *conn) {
     return C_REST_OK;
 #if defined(C_REST_USE_OPENSSL) || defined(C_REST_USE_LIBRESSL) ||             \
     defined(C_REST_USE_BORINGSSL)
-  SSL_shutdown(conn->ssl);
-  SSL_free(conn->ssl);
+  if (conn->ssl) {
+    SSL_shutdown(conn->ssl);
+    SSL_free(conn->ssl);
+  }
 #elif defined(C_REST_USE_MBEDTLS)
   mbedtls_ssl_close_notify(&conn->ssl);
   mbedtls_ssl_free(&conn->ssl);
 #elif defined(C_REST_USE_WOLFSSL)
-  wolfSSL_shutdown(conn->ssl);
-  wolfSSL_free(conn->ssl);
+  if (conn->ssl) {
+    wolfSSL_shutdown(conn->ssl);
+    wolfSSL_free(conn->ssl);
+  }
 #elif defined(C_REST_USE_S2N)
-  s2n_shutdown(conn->conn, NULL);
-  s2n_connection_free(conn->conn);
+  if (conn->conn) {
+    s2n_blocked_status blocked = S2N_NOT_BLOCKED;
+    s2n_shutdown(conn->conn, &blocked);
+    s2n_connection_free(conn->conn);
+  }
 #endif
   C_REST_FREE((void *)(conn));
 #ifdef C_REST_TESTING_MALLOC_HOOK

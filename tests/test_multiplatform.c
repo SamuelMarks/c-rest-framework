@@ -78,7 +78,7 @@ c_rest_error_t cm_socket_set_nonblocking(cm_env_t env, cm_socket_t sock,
 
 int g_mock_cm_thread_fail = 0;
 c_rest_error_t cm_thread_create(cm_env_t env, cm_thread_t *out_thread,
-                                void (*func)(void *), void *arg) {
+                                c_rest_error_t (*func)(void *), void *arg) {
   if (g_mock_cm_thread_fail)
     return C_REST_ERROR_GENERIC;
   (void)env;
@@ -139,6 +139,31 @@ TEST test_multiplatform_env_hooks(void) {
   ASSERT_EQ(C_REST_OK, c_rest_init(C_REST_MODALITY_SYNC, &ctx));
   ASSERT_EQ(C_REST_OK, c_rest_set_multiplatform_env(ctx, env));
   ASSERT_EQ(C_REST_OK, c_rest_destroy(ctx));
+
+  ctx = NULL;
+  g_accept_calls = 1;
+  ASSERT_EQ(C_REST_OK, c_rest_init(C_REST_MODALITY_SINGLE_THREAD, &ctx));
+  ASSERT_EQ(C_REST_OK, c_rest_set_multiplatform_env(ctx, env));
+  ctx->listen_address = "127.0.0.1";
+  ctx->listen_port = 8080;
+  {
+    c_rest_error_t run_rc = c_rest_run(ctx);
+    ASSERT(run_rc == C_REST_OK || run_rc == C_REST_ERROR_GENERIC);
+  }
+  ASSERT_EQ(C_REST_OK, c_rest_destroy(ctx));
+
+  ctx = NULL;
+  g_accept_calls = 1;
+  ASSERT_EQ(C_REST_OK, c_rest_init(C_REST_MODALITY_MULTI_THREAD, &ctx));
+  ASSERT_EQ(C_REST_OK, c_rest_set_multiplatform_env(ctx, env));
+  ctx->listen_address = "127.0.0.1";
+  ctx->listen_port = 8080;
+  {
+    c_rest_error_t run_rc = c_rest_run(ctx);
+    ASSERT(run_rc == C_REST_OK || run_rc == C_REST_ERROR_GENERIC);
+  }
+  ASSERT_EQ(C_REST_OK, c_rest_destroy(ctx));
+
   ASSERT_EQ(C_REST_OK, cm_env_destroy(env));
   PASS();
 }

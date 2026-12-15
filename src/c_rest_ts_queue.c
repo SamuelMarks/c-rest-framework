@@ -238,14 +238,18 @@ tsq_drain:
 tsq_destroy_mutex:
   rc = c_rest_mutex_destroy(queue->mutex);
   if (rc != C_REST_OK) {
-    err_rc = rc;
+    if (err_rc == C_REST_OK) {
+      err_rc = rc;
+    }
     goto tsq_destroy_cond;
   }
 
 tsq_destroy_cond:
   rc = c_rest_cond_destroy(queue->cond);
   if (rc != C_REST_OK) {
-    err_rc = rc;
+    if (err_rc == C_REST_OK) {
+      err_rc = rc;
+    }
     goto tsq_destroy_done;
   }
 

@@ -66,7 +66,7 @@ posix_sock_check:
   if (sock < 0)
     return seam_rc;
 
-  *out_sock = (c_rest_socket_t)sock;
+  *out_sock = (c_rest_socket_t)(ptrdiff_t)sock;
   return C_REST_OK;
 #else
   return C_REST_ERROR_GENERIC;
@@ -77,7 +77,7 @@ c_rest_error_t c_rest_socket_bind(c_rest_socket_t sock, const char *host,
                                   unsigned short port) {
 #if defined(__unix__) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
   struct sockaddr_in addr;
-  int s = (int)sock;
+  int s = (int)(ptrdiff_t)sock;
   int res;
   int opt = 1;
   c_rest_error_t rc;
@@ -114,7 +114,7 @@ c_rest_error_t c_rest_socket_listen(c_rest_socket_t sock, int backlog) {
   (void)backlog;
   return C_REST_ERROR_NOT_SUPPORTED;
 #elif defined(__unix__) || defined(__APPLE__)
-  int s = (int)sock;
+  int s = (int)(ptrdiff_t)sock;
   int res = listen(s, backlog);
   if (res < 0)
     return C_REST_ERROR_GENERIC;
@@ -131,7 +131,7 @@ c_rest_error_t c_rest_socket_accept(c_rest_socket_t server_sock,
   (void)out_client_sock;
   return C_REST_ERROR_NOT_SUPPORTED;
 #elif defined(__unix__) || defined(__APPLE__)
-  int s = (int)server_sock;
+  int s = (int)(ptrdiff_t)server_sock;
   int client;
   struct sockaddr_in client_addr;
   socklen_t addr_len = sizeof(client_addr);
@@ -143,7 +143,7 @@ c_rest_error_t c_rest_socket_accept(c_rest_socket_t server_sock,
   if (client < 0)
     return C_REST_ERROR_GENERIC;
 
-  *out_client_sock = (c_rest_socket_t)client;
+  *out_client_sock = (c_rest_socket_t)(ptrdiff_t)client;
   return C_REST_OK;
 #else
   return C_REST_ERROR_GENERIC;
@@ -153,7 +153,7 @@ c_rest_error_t c_rest_socket_accept(c_rest_socket_t server_sock,
 c_rest_error_t c_rest_socket_set_nonblocking(c_rest_socket_t sock,
                                              int nonblocking) {
 #if defined(__unix__) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
-  int s = (int)sock;
+  int s = (int)(ptrdiff_t)sock;
   int flags = fcntl(s, F_GETFL, 0);
   int fcntl_rc;
   c_rest_error_t seam_rc = C_REST_ERROR_GENERIC;
@@ -188,7 +188,7 @@ posix_fcntl_check:
 
 c_rest_error_t c_rest_socket_close(c_rest_socket_t sock) {
 #if defined(__unix__) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
-  int s = (int)sock;
+  int s = (int)(ptrdiff_t)sock;
   int res = close(s);
   if (res != 0) {
     return C_REST_ERROR_NETWORK;
@@ -594,7 +594,7 @@ posix_fork_check:
 #endif
   }
 
-  *out_proc = (c_rest_process_t)pid;
+  *out_proc = (c_rest_process_t)(ptrdiff_t)pid;
   return C_REST_OK;
 #else
   return C_REST_ERROR_GENERIC;
@@ -607,7 +607,7 @@ c_rest_error_t c_rest_process_wait(c_rest_process_t proc, int *out_exit_code) {
   (void)out_exit_code;
   return C_REST_ERROR_NOT_SUPPORTED;
 #elif defined(__unix__) || defined(__APPLE__)
-  pid_t pid = (pid_t)proc;
+  pid_t pid = (pid_t)(ptrdiff_t)proc;
   int status = 0;
 
   if (pid <= 0)
@@ -673,10 +673,10 @@ c_rest_error_t c_rest_socket_recv(c_rest_socket_t sock, void *buf, size_t len,
   if (!buf || !out_read)
     return C_REST_ERROR_GENERIC;
   *out_read = 0;
-  ret = recv((int)sock, buf, len, 0);
-  *out_read = (size_t)ret;
+  ret = recv((int)(ptrdiff_t)sock, buf, len, 0);
   if (ret <= 0)
     return C_REST_ERROR_GENERIC;
+  *out_read = (size_t)ret;
   return C_REST_OK;
 }
 
@@ -696,18 +696,19 @@ c_rest_error_t c_rest_socket_send(c_rest_socket_t sock, const void *buf,
     return seam_rc;
 #endif
 #ifdef MSG_NOSIGNAL
-  ret = send((int)sock, buf, len, MSG_NOSIGNAL);
+  ret = send((int)(ptrdiff_t)sock, buf, len, MSG_NOSIGNAL);
 #elif defined(SO_NOSIGPIPE)
   {
     int val = 1;
-    setsockopt((int)sock, SOL_SOCKET, SO_NOSIGPIPE, &val, sizeof(val));
-    ret = send((int)sock, buf, len, 0);
+    setsockopt((int)(ptrdiff_t)sock, SOL_SOCKET, SO_NOSIGPIPE, &val,
+               sizeof(val));
+    ret = send((int)(ptrdiff_t)sock, buf, len, 0);
   }
 #else
-  ret = send((int)sock, buf, len, 0);
+  ret = send((int)(ptrdiff_t)sock, buf, len, 0);
 #endif
-  *out_written = (size_t)ret;
   if (ret <= 0)
     return C_REST_ERROR_GENERIC;
+  *out_written = (size_t)ret;
   return C_REST_OK;
 }

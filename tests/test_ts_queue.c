@@ -357,6 +357,12 @@ TEST test_ts_queue_cases(void) {
     g_mock_tsq_fail = 15;
     ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_ts_queue_destroy(&tq, NULL));
     g_mock_tsq_fail = 0;
+
+    /* 18: destroy both mutex_destroy and cond_destroy fail */
+    ASSERT_EQ(C_REST_OK, c_rest_ts_queue_init(&tq));
+    g_mock_tsq_fail = 18;
+    ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_ts_queue_destroy(&tq, NULL));
+    g_mock_tsq_fail = 0;
   }
 #endif
 

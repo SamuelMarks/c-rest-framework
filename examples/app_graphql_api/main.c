@@ -69,10 +69,7 @@ int main(void) {
   c_rest_error_t res;
   c_rest_error_t rc;
 
-#if defined(_WIN32)
-  WSADATA wsa;
-  WSAStartup(MAKEWORD(2, 2), &wsa);
-#elif defined(SIGPIPE)
+#if defined(SIGPIPE)
   signal(SIGPIPE, SIG_IGN);
 #endif
 
@@ -131,8 +128,8 @@ int main(void) {
   exit_code = 0;
 
 cleanup:
-  if (schema) {
-    rc = c_rest_graphql_schema_free(schema);
+  if (ctx) {
+    rc = c_rest_destroy(ctx);
     if (rc != C_REST_OK)
       exit_code = 1;
   }
@@ -141,15 +138,11 @@ cleanup:
     if (rc != C_REST_OK)
       exit_code = 1;
   }
-  if (ctx) {
-    rc = c_rest_destroy(ctx);
+  if (schema) {
+    rc = c_rest_graphql_schema_free(schema);
     if (rc != C_REST_OK)
       exit_code = 1;
   }
-
-#if defined(_WIN32)
-  WSACleanup();
-#endif
 
   return exit_code;
 }

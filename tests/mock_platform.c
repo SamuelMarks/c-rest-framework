@@ -49,9 +49,14 @@ c_rest_error_t mock_c_rest_socket_accept(c_rest_socket_t server,
   return c_rest_socket_accept(server, out_client);
 }
 c_rest_error_t mock_c_rest_socket_close(c_rest_socket_t sock) {
+  if (g_mock_socket_fail == 1002 || g_mock_socket_fail == 1003) {
+    c_rest_error_t close_rc = c_rest_socket_close(sock);
+    if (close_rc != C_REST_OK)
+      return close_rc;
+    return C_REST_ERROR_GENERIC;
+  }
   if (g_mock_socket_fail == 6 || g_mock_socket_fail == 106 ||
-      g_mock_socket_fail == 108 || g_mock_socket_fail == 1002 ||
-      g_mock_socket_fail == 1003)
+      g_mock_socket_fail == 108)
     return C_REST_ERROR_GENERIC;
   if (sock == (c_rest_socket_t)9999 || sock == (c_rest_socket_t)12345)
     return C_REST_OK;

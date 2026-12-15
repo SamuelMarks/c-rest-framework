@@ -146,7 +146,7 @@ int main(int argc, char **argv) {
   signal(SIGINT, sig_handler);
   if (c_rest_init(modality, &ctx) != 0) {
     printf("Failed to init rest context\n");
-    return 1;
+    goto cleanup;
   }
 
   /* Set configuration on context */
@@ -219,6 +219,11 @@ int main(int argc, char **argv) {
 
 cleanup:
   g_ctx = NULL;
+  if (ctx) {
+    rc = c_rest_destroy(ctx);
+    if (rc != C_REST_OK)
+      exit_code = 1;
+  }
   if (router) {
     rc = c_rest_router_destroy(router);
     if (rc != C_REST_OK)
@@ -229,9 +234,6 @@ cleanup:
     if (rc != C_REST_OK)
       exit_code = 1;
   }
-  rc = c_rest_destroy(ctx);
-  if (rc != C_REST_OK)
-    exit_code = 1;
   if (db) {
     c_orm_error_t db_rc = db->vtable->disconnect(db);
     exit_code |= (int)(db_rc != C_ORM_OK);

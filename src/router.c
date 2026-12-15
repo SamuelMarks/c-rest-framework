@@ -224,13 +224,23 @@ router_destroy_free:
   return rc;
 }
 
-static NO_DISCARD c_rest_error_t
-find_or_add_child(struct c_rest_route_node *parent, const char *segment,
-                  size_t len, struct c_rest_route_node **out_child) {
+/**
+ * @brief Find an existing child trie node or create and prepend a new one.
+ * @param parent Parent trie node.
+ * @param segment Path segment text (not necessarily NUL-terminated).
+ * @param len Length of @p segment in bytes.
+ * @param out_child Receives the matching or newly created child node.
+ * @param out_created Receives 1 if a new child node was allocated, 0 otherwise.
+ * @return C_REST_OK on success, or error code on allocation failure.
+ */
+static NO_DISCARD c_rest_error_t find_or_add_child(
+    struct c_rest_route_node *parent, const char *segment, size_t len,
+    struct c_rest_route_node **out_child, int *out_created) {
   struct c_rest_route_node *child;
   struct c_rest_route_node *new_node;
   c_rest_error_t rc;
 
+  *out_created = 0;
   child = parent->children;
 
   while (child) {
@@ -251,15 +261,67 @@ find_or_add_child(struct c_rest_route_node *parent, const char *segment,
   new_node->parent = parent;
 
   *out_child = new_node;
+  *out_created = 1;
   return C_REST_OK;
 }
-c_rest_error_t c_rest_router_add(c_rest_router *router, const char *method,
-                                 const char *path, c_rest_handler_fn handler,
-                                 void *user_data) {
+
+/**
+ * @brief Roll back a freshly added route handler (and any newly created trie
+ * nodes) when post-registration OpenAPI metadata insertion fails.
+ * @param added_node Target route node whose head handler was just prepended.
+ * @param first_new_node Highest newly created ancestor trie node, or NULL.
+ */
+static void rolled_back_route_free(struct c_rest_route_node *added_node,
+                                   struct c_rest_route_node *first_new_node) {
+  struct c_rest_route_handler *h = added_node->handlers;
+  added_node->handlers = h->next;
+  C_REST_FREE((void *)(h->method));
+#ifdef C_REST_ENABLE_SERVER_SIDE_TEMPLATE_ENGINE_HTML_RENDERING
+  if (h->handler == c_rest_template_handler) {
+    C_REST_FREE(h->user_data);
+    h->user_data = NULL;
+  }
+#endif
+  if (h->handler == c_rest_ws_upgrade_handler) {
+    C_REST_FREE(h->user_data);
+    h->user_data = NULL;
+  }
+#ifdef C_REST_ENABLE_SERVER_SENT_EVENTS_SSE
+  if (h->handler == c_rest_sse_handler_wrapper) {
+    C_REST_FREE(h->user_data);
+    h->user_data = NULL;
+  }
+#endif
+  C_REST_FREE((void *)(h));
+  if (first_new_node) {
+    first_new_node->parent->children = first_new_node->next;
+    first_new_node->next = NULL;
+    free_node(first_new_node);
+  }
+}
+
+/**
+ * @brief Internal route insertion helper tracking newly created trie nodes for
+ * atomic rollback on error.
+ * @param router Router instance.
+ * @param method HTTP method string.
+ * @param path Route path pattern.
+ * @param handler Route handler callback.
+ * @param user_data Handler user context.
+ * @param out_node Receives the target trie node where the handler was attached.
+ * @param out_first_new Receives the highest newly created trie node, or NULL.
+ * @return C_REST_OK on success, or error code on invalid args / OOM.
+ */
+static NO_DISCARD c_rest_error_t
+router_add_internal(c_rest_router *router, const char *method, const char *path,
+                    c_rest_handler_fn handler, void *user_data,
+                    struct c_rest_route_node **out_node,
+                    struct c_rest_route_node **out_first_new) {
   const char *p;
   struct c_rest_route_node *curr;
-  struct c_rest_route_handler *h;
-  c_rest_error_t rc;
+  struct c_rest_route_node *first_new = NULL;
+  struct c_rest_route_handler *h = NULL;
+  c_rest_error_t rc = C_REST_OK;
 
   if (!router || !method || !path || !handler)
     return C_REST_ERROR_GENERIC;
@@ -274,6 +336,7 @@ c_rest_error_t c_rest_router_add(c_rest_router *router, const char *method,
     const char *next_slash = strchr(p, '/');
     size_t len;
     struct c_rest_route_node *child;
+    int created = 0;
 
     if (next_slash) {
       len = (size_t)(next_slash - p);
@@ -282,9 +345,12 @@ c_rest_error_t c_rest_router_add(c_rest_router *router, const char *method,
     }
 
     if (len > 0) {
-      rc = find_or_add_child(curr, p, len, &child);
+      rc = find_or_add_child(curr, p, len, &child, &created);
       if (rc != C_REST_OK)
-        return rc;
+        goto router_add_cleanup;
+      if (created && !first_new) {
+        first_new = child;
+      }
       curr = child;
     }
 
@@ -295,14 +361,16 @@ c_rest_error_t c_rest_router_add(c_rest_router *router, const char *method,
     }
   }
 
-  h = NULL;
-  if (C_REST_MALLOC(sizeof(struct c_rest_route_handler), &h) != C_REST_OK)
-    return C_REST_ERROR_GENERIC;
+  if (C_REST_MALLOC(sizeof(struct c_rest_route_handler), &h) != C_REST_OK) {
+    h = NULL;
+    rc = C_REST_ERROR_GENERIC;
+    goto router_add_cleanup;
+  }
 
   h->method = NULL;
   if (C_REST_MALLOC(strlen(method) + 1, &h->method) != C_REST_OK) {
-    C_REST_FREE((void *)(h));
-    return C_REST_ERROR_GENERIC;
+    rc = C_REST_ERROR_GENERIC;
+    goto router_add_cleanup;
   }
 #if defined(_MSC_VER)
   strcpy_s(h->method, strlen(method) + 1, method);
@@ -315,7 +383,29 @@ c_rest_error_t c_rest_router_add(c_rest_router *router, const char *method,
   h->next = curr->handlers;
   curr->handlers = h;
 
+  *out_node = curr;
+  *out_first_new = first_new;
   return C_REST_OK;
+
+router_add_cleanup:
+  if (h) {
+    C_REST_FREE((void *)(h));
+  }
+  if (first_new) {
+    first_new->parent->children = first_new->next;
+    first_new->next = NULL;
+    free_node(first_new);
+  }
+  return rc;
+}
+
+c_rest_error_t c_rest_router_add(c_rest_router *router, const char *method,
+                                 const char *path, c_rest_handler_fn handler,
+                                 void *user_data) {
+  struct c_rest_route_node *added_node = NULL;
+  struct c_rest_route_node *first_new = NULL;
+  return router_add_internal(router, method, path, handler, user_data,
+                             &added_node, &first_new);
 }
 
 c_rest_error_t
@@ -323,13 +413,19 @@ c_rest_router_add_openapi(c_rest_router *router, const char *method,
                           const char *path, c_rest_handler_fn handler,
                           void *user_data,
                           const struct c_rest_openapi_operation *op_meta) {
-  c_rest_error_t res =
-      c_rest_router_add(router, method, path, handler, user_data);
+  struct c_rest_route_node *added_node = NULL;
+  struct c_rest_route_node *first_new = NULL;
+  c_rest_error_t res = router_add_internal(router, method, path, handler,
+                                           user_data, &added_node, &first_new);
   if (res != C_REST_OK)
     return res;
   if (op_meta) {
-    return c_rest_openapi_spec_add_path(router->openapi_spec, path, method,
-                                        op_meta);
+    res = c_rest_openapi_spec_add_path(router->openapi_spec, path, method,
+                                       op_meta);
+    if (res != C_REST_OK) {
+      rolled_back_route_free(added_node, first_new);
+      return res;
+    }
   }
   return C_REST_OK;
 }
@@ -346,11 +442,23 @@ static NO_DISCARD c_rest_error_t c_rest_ws_upgrade_handler(
   return c_rest_websocket_upgrade(req, res);
 }
 
-c_rest_error_t
-c_rest_router_add_websocket(c_rest_router *router, const char *path,
-                            c_rest_websocket_on_message_fn on_message,
-                            c_rest_websocket_on_close_fn on_close,
-                            void *user_data) {
+/**
+ * @brief Internal WebSocket route insertion helper returning rollback pointers.
+ * @param router Router instance.
+ * @param path Route path pattern.
+ * @param on_message WebSocket message callback.
+ * @param on_close WebSocket close callback.
+ * @param user_data Callback user context.
+ * @param out_node Receives the target trie node where the handler was attached.
+ * @param out_first_new Receives the highest newly created trie node, or NULL.
+ * @return C_REST_OK on success, or error code on invalid args / OOM.
+ */
+static NO_DISCARD c_rest_error_t router_add_websocket_internal(
+    c_rest_router *router, const char *path,
+    c_rest_websocket_on_message_fn on_message,
+    c_rest_websocket_on_close_fn on_close, void *user_data,
+    struct c_rest_route_node **out_node,
+    struct c_rest_route_node **out_first_new) {
   struct c_rest_ws_route_data *ws_data = NULL;
   c_rest_error_t rc;
 
@@ -364,8 +472,8 @@ c_rest_router_add_websocket(c_rest_router *router, const char *path,
   ws_data->on_close = on_close;
   ws_data->user_data = user_data;
 
-  rc = c_rest_router_add(router, "GET", path, c_rest_ws_upgrade_handler,
-                         ws_data);
+  rc = router_add_internal(router, "GET", path, c_rest_ws_upgrade_handler,
+                           ws_data, out_node, out_first_new);
   if (rc != C_REST_OK) {
     C_REST_FREE((void *)(ws_data));
     return rc;
@@ -373,18 +481,35 @@ c_rest_router_add_websocket(c_rest_router *router, const char *path,
   return C_REST_OK;
 }
 
+c_rest_error_t
+c_rest_router_add_websocket(c_rest_router *router, const char *path,
+                            c_rest_websocket_on_message_fn on_message,
+                            c_rest_websocket_on_close_fn on_close,
+                            void *user_data) {
+  struct c_rest_route_node *added_node = NULL;
+  struct c_rest_route_node *first_new = NULL;
+  return router_add_websocket_internal(router, path, on_message, on_close,
+                                       user_data, &added_node, &first_new);
+}
+
 c_rest_error_t c_rest_router_add_websocket_openapi(
     c_rest_router *router, const char *path,
     c_rest_websocket_on_message_fn on_message,
     c_rest_websocket_on_close_fn on_close, void *user_data,
     const struct c_rest_openapi_operation *op_meta) {
-  c_rest_error_t res = c_rest_router_add_websocket(router, path, on_message,
-                                                   on_close, user_data);
+  struct c_rest_route_node *added_node = NULL;
+  struct c_rest_route_node *first_new = NULL;
+  c_rest_error_t res = router_add_websocket_internal(
+      router, path, on_message, on_close, user_data, &added_node, &first_new);
   if (res != C_REST_OK)
     return res;
   if (op_meta) {
-    return c_rest_openapi_spec_add_path(router->openapi_spec, path, "GET",
-                                        op_meta);
+    res = c_rest_openapi_spec_add_path(router->openapi_spec, path, "GET",
+                                       op_meta);
+    if (res != C_REST_OK) {
+      rolled_back_route_free(added_node, first_new);
+      return res;
+    }
   }
   return C_REST_OK;
 }
@@ -412,9 +537,20 @@ static NO_DISCARD c_rest_error_t c_rest_sse_handler_wrapper(
   return C_REST_OK;
 }
 
-c_rest_error_t c_rest_router_add_sse(c_rest_router *router, const char *path,
-                                     c_rest_handler_fn handler,
-                                     void *user_data) {
+/**
+ * @brief Internal SSE route insertion helper returning rollback pointers.
+ * @param router Router instance.
+ * @param path Route path pattern.
+ * @param handler SSE stream handler callback.
+ * @param user_data Callback user context.
+ * @param out_node Receives the target trie node where the handler was attached.
+ * @param out_first_new Receives the highest newly created trie node, or NULL.
+ * @return C_REST_OK on success, or error code on invalid args / OOM.
+ */
+static NO_DISCARD c_rest_error_t router_add_sse_internal(
+    c_rest_router *router, const char *path, c_rest_handler_fn handler,
+    void *user_data, struct c_rest_route_node **out_node,
+    struct c_rest_route_node **out_first_new) {
   struct c_rest_sse_route_data *sse_data = NULL;
   c_rest_error_t rc;
 
@@ -428,8 +564,8 @@ c_rest_error_t c_rest_router_add_sse(c_rest_router *router, const char *path,
   sse_data->handler = handler;
   sse_data->user_data = user_data;
 
-  rc = c_rest_router_add(router, "GET", path, c_rest_sse_handler_wrapper,
-                         sse_data);
+  rc = router_add_internal(router, "GET", path, c_rest_sse_handler_wrapper,
+                           sse_data, out_node, out_first_new);
   if (rc != C_REST_OK) {
     C_REST_FREE((void *)(sse_data));
     return rc;
@@ -437,16 +573,32 @@ c_rest_error_t c_rest_router_add_sse(c_rest_router *router, const char *path,
   return C_REST_OK;
 }
 
+c_rest_error_t c_rest_router_add_sse(c_rest_router *router, const char *path,
+                                     c_rest_handler_fn handler,
+                                     void *user_data) {
+  struct c_rest_route_node *added_node = NULL;
+  struct c_rest_route_node *first_new = NULL;
+  return router_add_sse_internal(router, path, handler, user_data, &added_node,
+                                 &first_new);
+}
+
 c_rest_error_t
 c_rest_router_add_sse_openapi(c_rest_router *router, const char *path,
                               c_rest_handler_fn handler, void *user_data,
                               const struct c_rest_openapi_operation *op_meta) {
-  c_rest_error_t res = c_rest_router_add_sse(router, path, handler, user_data);
+  struct c_rest_route_node *added_node = NULL;
+  struct c_rest_route_node *first_new = NULL;
+  c_rest_error_t res = router_add_sse_internal(router, path, handler, user_data,
+                                               &added_node, &first_new);
   if (res != C_REST_OK)
     return res;
   if (op_meta) {
-    return c_rest_openapi_spec_add_path(router->openapi_spec, path, "GET",
-                                        op_meta);
+    res = c_rest_openapi_spec_add_path(router->openapi_spec, path, "GET",
+                                       op_meta);
+    if (res != C_REST_OK) {
+      rolled_back_route_free(added_node, first_new);
+      return res;
+    }
   }
   return C_REST_OK;
 }
@@ -513,7 +665,7 @@ graphql_bad_request:
 c_rest_error_t c_rest_router_add_graphql(c_rest_router *router,
                                          const char *path,
                                          struct c_rest_graphql_schema *schema) {
-  if (!router || !path || !schema)
+  if (!schema)
     return C_REST_ERROR_GENERIC;
 
   return c_rest_router_add(router, "POST", path, c_rest_graphql_handler,
@@ -524,12 +676,22 @@ c_rest_error_t c_rest_router_add_graphql_openapi(
     c_rest_router *router, const char *path,
     struct c_rest_graphql_schema *schema,
     const struct c_rest_openapi_operation *op_meta) {
-  c_rest_error_t res = c_rest_router_add_graphql(router, path, schema);
+  struct c_rest_route_node *added_node = NULL;
+  struct c_rest_route_node *first_new = NULL;
+  c_rest_error_t res;
+  if (!schema)
+    return C_REST_ERROR_GENERIC;
+  res = router_add_internal(router, "POST", path, c_rest_graphql_handler,
+                            schema, &added_node, &first_new);
   if (res != C_REST_OK)
     return res;
   if (op_meta) {
-    return c_rest_openapi_spec_add_path(router->openapi_spec, path, "POST",
-                                        op_meta);
+    res = c_rest_openapi_spec_add_path(router->openapi_spec, path, "POST",
+                                       op_meta);
+    if (res != C_REST_OK) {
+      rolled_back_route_free(added_node, first_new);
+      return res;
+    }
   }
   return C_REST_OK;
 }
@@ -572,10 +734,25 @@ static NO_DISCARD c_rest_error_t c_rest_template_handler(
   return c_rest_response_set_status(res, 200);
 }
 
-c_rest_error_t c_rest_router_add_template(
+/**
+ * @brief Internal HTML template route insertion helper returning rollback
+ * pointers.
+ * @param router Router instance.
+ * @param method HTTP method string.
+ * @param path Route path pattern.
+ * @param ctx Template context.
+ * @param data_provider Callback supplying template key/value arrays.
+ * @param user_data Callback user context.
+ * @param out_node Receives the target trie node where the handler was attached.
+ * @param out_first_new Receives the highest newly created trie node, or NULL.
+ * @return C_REST_OK on success, or error code on invalid args / OOM.
+ */
+static NO_DISCARD c_rest_error_t router_add_template_internal(
     c_rest_router *router, const char *method, const char *path,
     const struct c_rest_template_context *ctx,
-    c_rest_template_data_fn data_provider, void *user_data) {
+    c_rest_template_data_fn data_provider, void *user_data,
+    struct c_rest_route_node **out_node,
+    struct c_rest_route_node **out_first_new) {
   struct c_rest_template_route_data *route_data = NULL;
   c_rest_error_t rc;
 
@@ -592,8 +769,8 @@ c_rest_error_t c_rest_router_add_template(
   route_data->data_provider = data_provider;
   route_data->user_data = user_data;
 
-  rc = c_rest_router_add(router, method, path, c_rest_template_handler,
-                         route_data);
+  rc = router_add_internal(router, method, path, c_rest_template_handler,
+                           route_data, out_node, out_first_new);
   if (rc != C_REST_OK) {
     C_REST_FREE((void *)(route_data));
     return rc;
@@ -601,18 +778,35 @@ c_rest_error_t c_rest_router_add_template(
   return C_REST_OK;
 }
 
+c_rest_error_t c_rest_router_add_template(
+    c_rest_router *router, const char *method, const char *path,
+    const struct c_rest_template_context *ctx,
+    c_rest_template_data_fn data_provider, void *user_data) {
+  struct c_rest_route_node *added_node = NULL;
+  struct c_rest_route_node *first_new = NULL;
+  return router_add_template_internal(router, method, path, ctx, data_provider,
+                                      user_data, &added_node, &first_new);
+}
+
 c_rest_error_t c_rest_router_add_template_openapi(
     c_rest_router *router, const char *method, const char *path,
     const struct c_rest_template_context *ctx,
     c_rest_template_data_fn data_provider, void *user_data,
     const struct c_rest_openapi_operation *op_meta) {
-  c_rest_error_t res = c_rest_router_add_template(router, method, path, ctx,
-                                                  data_provider, user_data);
+  struct c_rest_route_node *added_node = NULL;
+  struct c_rest_route_node *first_new = NULL;
+  c_rest_error_t res =
+      router_add_template_internal(router, method, path, ctx, data_provider,
+                                   user_data, &added_node, &first_new);
   if (res != C_REST_OK)
     return res;
   if (op_meta) {
-    return c_rest_openapi_spec_add_path(router->openapi_spec, path, method,
-                                        op_meta);
+    res = c_rest_openapi_spec_add_path(router->openapi_spec, path, method,
+                                       op_meta);
+    if (res != C_REST_OK) {
+      rolled_back_route_free(added_node, first_new);
+      return res;
+    }
   }
   return C_REST_OK;
 }

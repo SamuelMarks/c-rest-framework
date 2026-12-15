@@ -23,6 +23,53 @@ static c_rest_error_t orm_to_rest_error(c_orm_error_t err) {
   return c_rest_error_from_orm((int)err);
 }
 
+/**
+ * @brief Free and clear OpenAPI security schemes and global security
+ * requirements populated by oauth2_server_init.
+ * @param spec OpenAPI specification structure to clear.
+ */
+static void oauth2_openapi_security_free(struct c_rest_openapi_spec *spec) {
+  size_t i;
+  size_t j;
+  if (spec->security_schemes) {
+    for (i = 0; i < spec->n_security_schemes; i++) {
+      struct c_rest_openapi_security_scheme *s = &spec->security_schemes[i];
+      C_REST_FREE((void *)s->name_key);
+      C_REST_FREE((void *)s->type);
+      C_REST_FREE((void *)s->description);
+      if (s->flows.password) {
+        struct c_rest_openapi_oauth_flow *fl = s->flows.password;
+        C_REST_FREE((void *)fl->token_url);
+        C_REST_FREE((void *)fl->refresh_url);
+        if (fl->scopes_keys) {
+          for (j = 0; j < fl->n_scopes; j++) {
+            C_REST_FREE((void *)fl->scopes_keys[j]);
+          }
+          C_REST_FREE((void *)fl->scopes_keys);
+        }
+        if (fl->scopes_values) {
+          for (j = 0; j < fl->n_scopes; j++) {
+            C_REST_FREE((void *)fl->scopes_values[j]);
+          }
+          C_REST_FREE((void *)fl->scopes_values);
+        }
+        C_REST_FREE((void *)fl);
+      }
+    }
+    C_REST_FREE((void *)spec->security_schemes);
+    spec->security_schemes = NULL;
+    spec->n_security_schemes = 0;
+  }
+  if (spec->security) {
+    for (i = 0; i < spec->n_security; i++) {
+      C_REST_FREE((void *)spec->security[i].name);
+    }
+    C_REST_FREE((void *)spec->security);
+    spec->security = NULL;
+    spec->n_security = 0;
+  }
+}
+
 c_rest_error_t oauth2_server_init(c_rest_router *router, c_orm_db_t *db) {
   c_rest_error_t rc;
   struct c_rest_openapi_operation op_token;
@@ -222,41 +269,49 @@ register_plain_routes:;
 
 populate_openapi_spec:
   if (spec) {
+    oauth2_openapi_security_free(spec);
+
     C_REST_FREE((void *)spec->info.title);
     spec->info.title = NULL;
     if (C_REST_MALLOC(strlen("OAuth2 Example API") + 1, &spec->info.title) !=
-        C_REST_OK)
-      return C_REST_ERROR_OOM;
+        C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     C_REST_STRCPY((char *)spec->info.title, strlen("OAuth2 Example API") + 1,
                   "OAuth2 Example API");
 
     C_REST_FREE((void *)spec->info.version);
     spec->info.version = NULL;
-    if (C_REST_MALLOC(strlen("1.0.0") + 1, &spec->info.version) != C_REST_OK)
-      return C_REST_ERROR_OOM;
+    if (C_REST_MALLOC(strlen("1.0.0") + 1, &spec->info.version) != C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     C_REST_STRCPY((char *)spec->info.version, strlen("1.0.0") + 1, "1.0.0");
 
     C_REST_FREE((void *)spec->info.description);
     spec->info.description = NULL;
     if (C_REST_MALLOC(
             strlen("A simple OAuth2 API example using c-rest-framework.") + 1,
-            &spec->info.description) != C_REST_OK)
-      return C_REST_ERROR_OOM;
+            &spec->info.description) != C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     C_REST_STRCPY(
         (char *)spec->info.description,
         strlen("A simple OAuth2 API example using c-rest-framework.") + 1,
         "A simple OAuth2 API example using c-rest-framework.");
 
-    {
-      c_rest_error_t schema_rc = c_rest_openapi_spec_add_component_schema(
-          spec, "c_orm_oauth2_token_t", schema_token);
-      if (schema_rc != C_REST_OK)
-        return schema_rc;
-    }
+    rc = c_rest_openapi_spec_add_component_schema(spec, "c_orm_oauth2_token_t",
+                                                  schema_token);
+    if (rc != C_REST_OK)
+      goto spec_cleanup;
 
     if (C_REST_MALLOC(sizeof(struct c_rest_openapi_security_scheme),
-                      &spec->security_schemes) != C_REST_OK)
-      return C_REST_ERROR_OOM;
+                      &spec->security_schemes) != C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     memset(spec->security_schemes, 0,
            sizeof(struct c_rest_openapi_security_scheme));
     spec->n_security_schemes = 1;
@@ -264,100 +319,138 @@ populate_openapi_spec:
     /* Important to copy strings since c_rest_openapi.c uses C_REST_FREE() on
      * them when tearing down */
     if (C_REST_MALLOC(strlen("oauth2") + 1,
-                      &spec->security_schemes[0].name_key) != C_REST_OK)
-      return C_REST_ERROR_OOM;
+                      &spec->security_schemes[0].name_key) != C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     C_REST_STRCPY((char *)spec->security_schemes[0].name_key,
                   strlen("oauth2") + 1, "oauth2");
     if (C_REST_MALLOC(strlen("oauth2") + 1, &spec->security_schemes[0].type) !=
-        C_REST_OK)
-      return C_REST_ERROR_OOM;
+        C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     C_REST_STRCPY((char *)spec->security_schemes[0].type, strlen("oauth2") + 1,
                   "oauth2");
     if (C_REST_MALLOC(strlen("OAuth2 Password Grant") + 1,
-                      &spec->security_schemes[0].description) != C_REST_OK)
-      return C_REST_ERROR_OOM;
+                      &spec->security_schemes[0].description) != C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     C_REST_STRCPY((char *)spec->security_schemes[0].description,
                   strlen("OAuth2 Password Grant") + 1, "OAuth2 Password Grant");
 
     if (C_REST_MALLOC(sizeof(struct c_rest_openapi_oauth_flow),
-                      &spec->security_schemes[0].flows.password) != C_REST_OK)
-      return C_REST_ERROR_OOM;
+                      &spec->security_schemes[0].flows.password) != C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     memset(spec->security_schemes[0].flows.password, 0,
            sizeof(struct c_rest_openapi_oauth_flow));
     if (C_REST_MALLOC(strlen("/api/v0/oauth/token") + 1,
                       &spec->security_schemes[0].flows.password->token_url) !=
-        C_REST_OK)
-      return C_REST_ERROR_OOM;
+        C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     C_REST_STRCPY((char *)spec->security_schemes[0].flows.password->token_url,
                   strlen("/api/v0/oauth/token") + 1, "/api/v0/oauth/token");
     if (C_REST_MALLOC(strlen("/api/v0/oauth/token") + 1,
                       &spec->security_schemes[0].flows.password->refresh_url) !=
-        C_REST_OK)
-      return C_REST_ERROR_OOM;
+        C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     C_REST_STRCPY((char *)spec->security_schemes[0].flows.password->refresh_url,
                   strlen("/api/v0/oauth/token") + 1, "/api/v0/oauth/token");
 
     if (C_REST_MALLOC(sizeof(char *) * 2,
                       &spec->security_schemes[0].flows.password->scopes_keys) !=
-        C_REST_OK)
-      return C_REST_ERROR_OOM;
+        C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     memset((void *)spec->security_schemes[0].flows.password->scopes_keys, 0,
            sizeof(char *) * 2);
     spec->security_schemes[0].flows.password->n_scopes = 2;
     if (C_REST_MALLOC(
             sizeof(char *) * 2,
             &spec->security_schemes[0].flows.password->scopes_values) !=
-        C_REST_OK)
-      return C_REST_ERROR_OOM;
+        C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     memset((void *)spec->security_schemes[0].flows.password->scopes_values, 0,
            sizeof(char *) * 2);
     if (C_REST_MALLOC(
             strlen(scope_keys[0]) + 1,
             &spec->security_schemes[0].flows.password->scopes_keys[0]) !=
-        C_REST_OK)
-      return C_REST_ERROR_OOM;
+        C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     C_REST_STRCPY(
         (char *)spec->security_schemes[0].flows.password->scopes_keys[0],
         strlen(scope_keys[0]) + 1, scope_keys[0]);
     if (C_REST_MALLOC(
             strlen(scope_vals[0]) + 1,
             &spec->security_schemes[0].flows.password->scopes_values[0]) !=
-        C_REST_OK)
-      return C_REST_ERROR_OOM;
+        C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     C_REST_STRCPY(
         (char *)spec->security_schemes[0].flows.password->scopes_values[0],
         strlen(scope_vals[0]) + 1, scope_vals[0]);
     if (C_REST_MALLOC(
             strlen(scope_keys[1]) + 1,
             &spec->security_schemes[0].flows.password->scopes_keys[1]) !=
-        C_REST_OK)
-      return C_REST_ERROR_OOM;
+        C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     C_REST_STRCPY(
         (char *)spec->security_schemes[0].flows.password->scopes_keys[1],
         strlen(scope_keys[1]) + 1, scope_keys[1]);
     if (C_REST_MALLOC(
             strlen(scope_vals[1]) + 1,
             &spec->security_schemes[0].flows.password->scopes_values[1]) !=
-        C_REST_OK)
-      return C_REST_ERROR_OOM;
+        C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     C_REST_STRCPY(
         (char *)spec->security_schemes[0].flows.password->scopes_values[1],
         strlen(scope_vals[1]) + 1, scope_vals[1]);
 
     if (C_REST_MALLOC(sizeof(struct c_rest_openapi_security_requirement),
-                      &spec->security) != C_REST_OK)
-      return C_REST_ERROR_OOM;
+                      &spec->security) != C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     memset(spec->security, 0,
            sizeof(struct c_rest_openapi_security_requirement));
     spec->n_security = 1;
     if (C_REST_MALLOC(strlen("oauth2") + 1, &spec->security[0].name) !=
-        C_REST_OK)
-      return C_REST_ERROR_OOM;
+        C_REST_OK) {
+      rc = C_REST_ERROR_OOM;
+      goto spec_cleanup;
+    }
     C_REST_STRCPY((char *)spec->security[0].name, strlen("oauth2") + 1,
                   "oauth2");
   }
 
   return C_REST_OK;
+
+spec_cleanup:
+  C_REST_FREE((void *)spec->info.title);
+  spec->info.title = NULL;
+  C_REST_FREE((void *)spec->info.version);
+  spec->info.version = NULL;
+  C_REST_FREE((void *)spec->info.description);
+  spec->info.description = NULL;
+  oauth2_openapi_security_free(spec);
+  return rc;
 }
 
 c_rest_error_t oauth2_token_handler(struct c_rest_request *req,

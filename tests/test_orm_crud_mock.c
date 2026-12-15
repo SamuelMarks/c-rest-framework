@@ -681,7 +681,29 @@ TEST test_orm_pool_and_migrations_branches(void) {
   pool = NULL;
 
   /* Cleanup with NULL db / NULL vtable / NULL disconnect / failing disconnect
-   */
+   * + re-init when valid live *pool fails disconnect (no dangling *pool!) */
+  ASSERT_EQ(C_REST_OK, c_rest_orm_init(&cfg, &pool));
+  {
+    c_orm_db_t *saved_db = pool->db;
+    const c_orm_driver_vtable_t *saved_vt = saved_db->vtable;
+    g_orig_sqlite_vt = *saved_vt;
+    g_fail_disc_vt = *saved_vt;
+    g_fail_disc_vt.disconnect = mock_disconnect_fail;
+    saved_db->vtable = &g_fail_disc_vt;
+    ASSERT_EQ(C_REST_ERROR_DB, c_rest_orm_init(&cfg, &pool));
+    ASSERT_EQ(NULL, pool);
+  }
+  ASSERT_EQ(C_REST_OK, c_rest_orm_init(&cfg, &pool));
+  {
+    struct c_orm_pool *corrupt_pool = pool;
+    unsigned long saved_magic = corrupt_pool->magic;
+    corrupt_pool->magic = 0;
+    ASSERT_EQ(C_REST_ERROR_INVALID_ARG, c_rest_orm_init(&cfg, &pool));
+    ASSERT(pool == corrupt_pool);
+    corrupt_pool->magic = saved_magic;
+    ASSERT_EQ(C_REST_OK, c_rest_orm_cleanup(pool));
+    pool = NULL;
+  }
   ASSERT_EQ(C_REST_OK, c_rest_orm_init(&cfg, &pool));
   {
     c_orm_db_t *saved_db = pool->db;

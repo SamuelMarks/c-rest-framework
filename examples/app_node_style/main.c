@@ -69,7 +69,7 @@ int main(void) {
   rc = c_rest_init(C_REST_MODALITY_ASYNC, &ctx);
   if (rc != 0) {
     fprintf(stderr, "Failed to initialize framework.\n");
-    return 1;
+    goto cleanup;
   }
 
   ctx->logger.log_cb = my_log_cb;
@@ -102,13 +102,13 @@ int main(void) {
 
   printf("Shutting down...\n");
 cleanup:
-  if (router) {
-    rc = c_rest_router_destroy(router);
+  if (ctx) {
+    rc = c_rest_destroy(ctx);
     if (rc != C_REST_OK)
       exit_code = 1;
   }
-  if (ctx) {
-    rc = c_rest_destroy(ctx);
+  if (router) {
+    rc = c_rest_router_destroy(router);
     if (rc != C_REST_OK)
       exit_code = 1;
   }

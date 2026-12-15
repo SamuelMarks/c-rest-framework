@@ -158,17 +158,20 @@ c_rest_error_t mock_c_rest_tls_accept(struct c_rest_tls_context *ctx,
                                       struct c_rest_tls_connection **out_conn) {
   if (g_mock_tls_fail == 1)
     return C_REST_ERROR_GENERIC;
-  if (g_mock_tls_fail == 2) {
+  if ((g_mock_tls_fail == 2) | (g_mock_tls_fail == 8) |
+      (g_mock_tls_fail == 9)) {
     static int s_mock_tls_conn_sentinel = 0;
     *out_conn = (struct c_rest_tls_connection *)&s_mock_tls_conn_sentinel;
-    return C_REST_OK;
+    return (g_mock_tls_fail == 2) ? C_REST_OK : C_REST_ERROR_TLS;
   }
   return c_rest_tls_accept(ctx, sock, out_conn);
 }
 
 c_rest_error_t mock_c_rest_tls_close(struct c_rest_tls_connection *conn) {
-  if (g_mock_tls_fail == 2)
+  if ((g_mock_tls_fail == 2) | (g_mock_tls_fail == 9))
     return C_REST_ERROR_GENERIC;
+  if (g_mock_tls_fail == 8)
+    return C_REST_OK;
   return c_rest_tls_close(conn);
 }
 
@@ -276,8 +279,19 @@ c_rest_error_t crf_seam_tls_write(size_t len, size_t *out_written,
   return C_REST_OK;
 }
 
+c_rest_error_t crf_seam_tls_accept_hook(int *out_intercepted) {
+  if ((g_mock_tls_fail == 8) | (g_mock_tls_fail == 9)) {
+    *out_intercepted = 1;
+    return C_REST_ERROR_TLS;
+  }
+  *out_intercepted = 0;
+  return C_REST_OK;
+}
+
 c_rest_error_t crf_seam_tls_close_hook(void) {
-  return (g_mock_tls_fail == 6) ? C_REST_ERROR_GENERIC : C_REST_OK;
+  return ((g_mock_tls_fail == 6) | (g_mock_tls_fail == 9))
+             ? C_REST_ERROR_GENERIC
+             : C_REST_OK;
 }
 
 c_rest_error_t crf_seam_parser_keep_alive_hook(void) {
@@ -508,7 +522,8 @@ c_rest_error_t crf_seam_tsq_cond_create(c_rest_cond_t *c) {
 }
 
 c_rest_error_t crf_seam_tsq_mutex_destroy(c_rest_mutex_t m) {
-  if ((g_mock_tsq_fail == 2) | (g_mock_tsq_fail == 13)) {
+  if ((g_mock_tsq_fail == 2) | (g_mock_tsq_fail == 13) |
+      (g_mock_tsq_fail == 18)) {
     return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
                             (int)c_rest_mutex_destroy(m));
   }
@@ -532,7 +547,17 @@ c_rest_error_t crf_seam_tsq_cond_signal(c_rest_cond_t c) {
 }
 
 c_rest_error_t crf_seam_tsq_mutex_unlock(c_rest_mutex_t m) {
-  unsigned int code = (unsigned int)g_mock_tsq_fail & 31U;
+  unsigned int code;
+  if (g_mock_tsq_fail == 17) {
+    g_mock_tsq_fail = 19;
+    return c_rest_mutex_unlock(m);
+  }
+  if (g_mock_tsq_fail == 19) {
+    g_mock_tsq_fail = 0;
+    return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
+                            (int)c_rest_mutex_unlock(m));
+  }
+  code = (unsigned int)g_mock_tsq_fail & 31U;
   if (((1UL << code) &
        ((1UL << 5) | (1UL << 6) | (1UL << 7) | (1UL << 8) | (1UL << 10) |
         (1UL << 11) | (1UL << 12) | (1UL << 14))) != 0UL) {
@@ -549,7 +574,8 @@ c_rest_error_t crf_seam_tsq_cond_wait(c_rest_cond_t c, c_rest_mutex_t m) {
 }
 
 c_rest_error_t crf_seam_tsq_cond_destroy(c_rest_cond_t c) {
-  if ((g_mock_tsq_fail == 15) | (g_mock_tsq_fail == 16)) {
+  if ((g_mock_tsq_fail == 15) | (g_mock_tsq_fail == 16) |
+      (g_mock_tsq_fail == 18)) {
     return (c_rest_error_t)((int)C_REST_ERROR_GENERIC |
                             (int)c_rest_cond_destroy(c));
   }
@@ -567,7 +593,8 @@ c_rest_error_t crf_seam_client_destroy_hook(void) {
 }
 
 c_rest_error_t crf_seam_client_res_free_hook(void) {
-  return ((g_mock_client_fail == 10) | (g_mock_client_fail == 13))
+  return ((g_mock_client_fail == 10) | (g_mock_client_fail == 13) |
+          (g_mock_client_fail == 47))
              ? C_REST_ERROR_GENERIC
              : C_REST_OK;
 }
@@ -600,7 +627,8 @@ c_rest_error_t crf_seam_client_form_free_hook(void) {
 }
 
 c_rest_error_t crf_seam_client_headers_free_hook(void) {
-  return ((g_mock_client_fail == 40) | (g_mock_client_fail == 42))
+  return ((g_mock_client_fail == 40) | (g_mock_client_fail == 42) |
+          (g_mock_client_fail == 47))
              ? C_REST_ERROR_GENERIC
              : C_REST_OK;
 }

@@ -139,40 +139,81 @@ static NO_DISCARD c_rest_error_t single_thread_run(struct c_rest_context *ctx) {
   }
 
   if (state->server_sock == C_REST_INVALID_SOCKET) {
-    rc = c_rest_socket_create(&state->server_sock);
-    if (rc != C_REST_OK) {
-      fprintf(stderr, "SINGLE_THREAD: Failed to create socket\n");
-      goto st_run_cleanup;
-    }
-
-    rc = c_rest_socket_bind(state->server_sock, ctx->listen_address,
-                            ctx->listen_port);
-    if (rc != C_REST_OK) {
-      c_rest_socket_t sock_to_close = state->server_sock;
-      c_rest_error_t close_rc;
-      fprintf(stderr, "SINGLE_THREAD: Failed to bind socket to %s:%d\n",
-              ctx->listen_address, ctx->listen_port);
-      state->server_sock = C_REST_INVALID_SOCKET;
-      close_rc = c_rest_socket_close(sock_to_close);
-      if (close_rc != C_REST_OK) {
-        state->is_running = 0;
-        return close_rc;
+#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
+    if (ctx->cm_env) {
+      rc = cm_socket_create(ctx->cm_env, &state->server_sock);
+      if (rc != C_REST_OK) {
+        fprintf(stderr, "SINGLE_THREAD: Failed to create socket\n");
+        goto st_run_cleanup;
       }
-      goto st_run_cleanup;
-    }
 
-    rc = c_rest_socket_listen(state->server_sock, 128);
-    if (rc != C_REST_OK) {
-      c_rest_socket_t sock_to_close = state->server_sock;
-      c_rest_error_t close_rc;
-      fprintf(stderr, "SINGLE_THREAD: Failed to listen on socket\n");
-      state->server_sock = C_REST_INVALID_SOCKET;
-      close_rc = c_rest_socket_close(sock_to_close);
-      if (close_rc != C_REST_OK) {
-        state->is_running = 0;
-        return close_rc;
+      rc = cm_socket_bind(ctx->cm_env, state->server_sock, ctx->listen_address,
+                          ctx->listen_port);
+      if (rc != C_REST_OK) {
+        c_rest_socket_t sock_to_close = state->server_sock;
+        c_rest_error_t close_rc;
+        fprintf(stderr, "SINGLE_THREAD: Failed to bind socket to %s:%d\n",
+                ctx->listen_address, ctx->listen_port);
+        state->server_sock = C_REST_INVALID_SOCKET;
+        close_rc = cm_socket_close(ctx->cm_env, sock_to_close);
+        if (close_rc != C_REST_OK) {
+          state->is_running = 0;
+          return close_rc;
+        }
+        goto st_run_cleanup;
       }
-      goto st_run_cleanup;
+
+      rc = cm_socket_listen(ctx->cm_env, state->server_sock, 128);
+      if (rc != C_REST_OK) {
+        c_rest_socket_t sock_to_close = state->server_sock;
+        c_rest_error_t close_rc;
+        fprintf(stderr, "SINGLE_THREAD: Failed to listen on socket\n");
+        state->server_sock = C_REST_INVALID_SOCKET;
+        close_rc = cm_socket_close(ctx->cm_env, sock_to_close);
+        if (close_rc != C_REST_OK) {
+          state->is_running = 0;
+          return close_rc;
+        }
+        goto st_run_cleanup;
+      }
+    } else
+#endif
+    {
+      rc = c_rest_socket_create(&state->server_sock);
+      if (rc != C_REST_OK) {
+        fprintf(stderr, "SINGLE_THREAD: Failed to create socket\n");
+        goto st_run_cleanup;
+      }
+
+      rc = c_rest_socket_bind(state->server_sock, ctx->listen_address,
+                              ctx->listen_port);
+      if (rc != C_REST_OK) {
+        c_rest_socket_t sock_to_close = state->server_sock;
+        c_rest_error_t close_rc;
+        fprintf(stderr, "SINGLE_THREAD: Failed to bind socket to %s:%d\n",
+                ctx->listen_address, ctx->listen_port);
+        state->server_sock = C_REST_INVALID_SOCKET;
+        close_rc = c_rest_socket_close(sock_to_close);
+        if (close_rc != C_REST_OK) {
+          state->is_running = 0;
+          return close_rc;
+        }
+        goto st_run_cleanup;
+      }
+
+      rc = c_rest_socket_listen(state->server_sock, 128);
+      if (rc != C_REST_OK) {
+        c_rest_socket_t sock_to_close = state->server_sock;
+        c_rest_error_t close_rc;
+        fprintf(stderr, "SINGLE_THREAD: Failed to listen on socket\n");
+        state->server_sock = C_REST_INVALID_SOCKET;
+        close_rc = c_rest_socket_close(sock_to_close);
+        if (close_rc != C_REST_OK) {
+          state->is_running = 0;
+          return close_rc;
+        }
+        goto st_run_cleanup;
+      }
     }
   }
 

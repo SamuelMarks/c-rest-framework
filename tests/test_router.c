@@ -483,6 +483,119 @@ TEST test_router_null_and_oom_branches(void) {
     g_router_fail_malloc_at = 0;
 #endif
     ASSERT_EQ(C_REST_OK, dummy_ws_fn(NULL, NULL, 0, 0, NULL));
+
+#ifdef C_REST_TESTING_MALLOC_HOOK
+    /* Test OpenAPI post-route rollback across all 5 *_openapi functions */
+    {
+      int oa_fail;
+      struct c_rest_graphql_schema *gql_s = NULL;
+      ASSERT_EQ(C_REST_OK, c_rest_router_add(r2, "GET", "/existing_oa",
+                                             test_handler, NULL));
+      /* 1. c_rest_router_add_openapi: new path (first_new != NULL) & existing
+       * path (first_new == NULL) */
+      for (oa_fail = 4; oa_fail <= 10; oa_fail++) {
+        g_router_fail_malloc_at = -1;
+        fail_malloc_n(0);
+        g_crf_malloc_hook = fail_malloc_n;
+        g_router_fail_malloc_at = oa_fail;
+        if (c_rest_router_add_openapi(r2, "GET", "/new_oa_rb", test_handler,
+                                      NULL, &op_meta) == C_REST_OK) {
+          g_crf_malloc_hook = NULL;
+          g_router_fail_malloc_at = 0;
+          break;
+        }
+        g_crf_malloc_hook = NULL;
+        g_router_fail_malloc_at = 0;
+      }
+      for (oa_fail = 2; oa_fail <= 8; oa_fail++) {
+        g_router_fail_malloc_at = -1;
+        fail_malloc_n(0);
+        g_crf_malloc_hook = fail_malloc_n;
+        g_router_fail_malloc_at = oa_fail;
+        if (c_rest_router_add_openapi(r2, "POST", "/existing_oa", test_handler,
+                                      NULL, &op_meta) == C_REST_OK) {
+          g_crf_malloc_hook = NULL;
+          g_router_fail_malloc_at = 0;
+          break;
+        }
+        g_crf_malloc_hook = NULL;
+        g_router_fail_malloc_at = 0;
+      }
+      /* 2. c_rest_router_add_websocket_openapi rollback */
+      for (oa_fail = 4; oa_fail <= 10; oa_fail++) {
+        g_router_fail_malloc_at = -1;
+        fail_malloc_n(0);
+        g_crf_malloc_hook = fail_malloc_n;
+        g_router_fail_malloc_at = oa_fail;
+        if (c_rest_router_add_websocket_openapi(r2, "/ws_oa_rb", dummy_ws_fn,
+                                                NULL, NULL,
+                                                &op_meta) == C_REST_OK) {
+          g_crf_malloc_hook = NULL;
+          g_router_fail_malloc_at = 0;
+          break;
+        }
+        g_crf_malloc_hook = NULL;
+        g_router_fail_malloc_at = 0;
+      }
+#ifdef C_REST_ENABLE_SERVER_SENT_EVENTS_SSE
+      /* 3. c_rest_router_add_sse_openapi rollback */
+      for (oa_fail = 4; oa_fail <= 10; oa_fail++) {
+        g_router_fail_malloc_at = -1;
+        fail_malloc_n(0);
+        g_crf_malloc_hook = fail_malloc_n;
+        g_router_fail_malloc_at = oa_fail;
+        if (c_rest_router_add_sse_openapi(r2, "/sse_oa_rb", test_handler, NULL,
+                                          &op_meta) == C_REST_OK) {
+          g_crf_malloc_hook = NULL;
+          g_router_fail_malloc_at = 0;
+          break;
+        }
+        g_crf_malloc_hook = NULL;
+        g_router_fail_malloc_at = 0;
+      }
+#endif
+#ifdef C_REST_FRAMEWORK_ENABLE_GRAPHQL
+      /* 4. c_rest_router_add_graphql_openapi rollback */
+      ASSERT_EQ(C_REST_OK, c_rest_graphql_schema_init(&gql_s));
+      ASSERT_NEQ(C_REST_OK, c_rest_router_add_graphql_openapi(r2, "/gql_null",
+                                                              NULL, &op_meta));
+      for (oa_fail = 1; oa_fail <= 10; oa_fail++) {
+        g_router_fail_malloc_at = -1;
+        fail_malloc_n(0);
+        g_crf_malloc_hook = fail_malloc_n;
+        g_router_fail_malloc_at = oa_fail;
+        if (c_rest_router_add_graphql_openapi(r2, "/gql_oa_rb", gql_s,
+                                              &op_meta) == C_REST_OK) {
+          g_crf_malloc_hook = NULL;
+          g_router_fail_malloc_at = 0;
+          break;
+        }
+        g_crf_malloc_hook = NULL;
+        g_router_fail_malloc_at = 0;
+      }
+      ASSERT_EQ(C_REST_OK, c_rest_graphql_schema_free(gql_s));
+#endif
+#ifdef C_REST_ENABLE_SERVER_SIDE_TEMPLATE_ENGINE_HTML_RENDERING
+      /* 5. c_rest_router_add_template_openapi rollback */
+      for (oa_fail = 4; oa_fail <= 10; oa_fail++) {
+        g_router_fail_malloc_at = -1;
+        fail_malloc_n(0);
+        g_crf_malloc_hook = fail_malloc_n;
+        g_router_fail_malloc_at = oa_fail;
+        if (c_rest_router_add_template_openapi(r2, "GET", "/tpl_oa_rb",
+                                               &dummy_ctx, dummy_tpl_fn, NULL,
+                                               &op_meta) == C_REST_OK) {
+          g_crf_malloc_hook = NULL;
+          g_router_fail_malloc_at = 0;
+          break;
+        }
+        g_crf_malloc_hook = NULL;
+        g_router_fail_malloc_at = 0;
+      }
+#endif
+    }
+#endif
+
     ASSERT_EQ(C_REST_OK, c_rest_router_destroy(r2));
   }
 

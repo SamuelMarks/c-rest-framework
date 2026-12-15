@@ -41,8 +41,9 @@ typedef void (*cm_free_fn)(void *ptr);
 
 /** @brief Log callback function signature.
  *  @param msg The message to log.
+ *  @return C_REST_OK on success, or an error code on failure.
  */
-typedef void (*cm_log_fn)(const char *msg);
+typedef c_rest_error_t (*cm_log_fn)(const char *msg);
 
 /** @brief Custom allocator structure. */
 struct cm_allocator {
@@ -159,8 +160,8 @@ cm_socket_set_nonblocking(cm_env_t env, cm_socket_t sock, int nonblocking);
  * @return C_REST_OK on success, or an error code on failure.
  */
 NO_DISCARD C_REST_EXPORT extern c_rest_error_t
-cm_thread_create(cm_env_t env, cm_thread_t *out_thread, void (*func)(void *),
-                 void *arg);
+cm_thread_create(cm_env_t env, cm_thread_t *out_thread,
+                 c_rest_error_t (*func)(void *), void *arg);
 
 /**
  * @brief Wait for a thread to terminate.

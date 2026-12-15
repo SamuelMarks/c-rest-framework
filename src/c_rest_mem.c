@@ -216,6 +216,9 @@ c_rest_error_t c_rest_mem_calloc(size_t count, size_t size, const char *file,
   return C_REST_OK;
 }
 
+static NO_DISCARD c_rest_error_t c_rest_mem_free_internal(void *ptr,
+                                                          void **out_zero);
+
 c_rest_error_t c_rest_mem_realloc(void *ptr, size_t size, const char *file,
                                   int line, void *out_ptr) {
   void **real_out = (void **)out_ptr;
@@ -242,13 +245,7 @@ c_rest_error_t c_rest_mem_realloc(void *ptr, size_t size, const char *file,
     return C_REST_OK;
   }
   if (size == 0) {
-    {
-      *real_out = NULL;
-      rc = c_rest_mem_free(ptr);
-      if (rc != C_REST_OK)
-        return rc;
-    }
-    return C_REST_OK;
+    return c_rest_mem_free_internal(ptr, real_out);
   }
 
   rc = c_rest_mutex_lock(mem_mutex);
@@ -313,12 +310,23 @@ c_rest_error_t c_rest_mem_strdup(const char *str, const char *file, int line,
   return C_REST_OK;
 }
 
-c_rest_error_t c_rest_mem_free(void *ptr) {
+/**
+ * @brief Internal tracked memory deallocation helper clearing caller pointer on
+ * actual deallocation.
+ * @param ptr Pointer to memory block to free.
+ * @param out_zero Receives NULL when the underlying memory block was freed (or
+ * NULL no-op).
+ * @return C_REST_OK on success, or error code if mutex/tracking failed.
+ */
+static NO_DISCARD c_rest_error_t c_rest_mem_free_internal(void *ptr,
+                                                          void **out_zero) {
 #ifdef C_REST_TESTING_MALLOC_HOOK
   goto do_free;
 #else
-  if (!ptr)
+  if (!ptr) {
+    *out_zero = NULL;
     return C_REST_OK;
+  }
   goto do_free;
 #endif
 do_free: {
@@ -328,12 +336,19 @@ do_free: {
   if (rc != C_REST_OK) {
     if (can_free) {
       CRF_FREE(ptr);
+      *out_zero = NULL;
     }
     return rc;
   }
   CRF_FREE(ptr);
+  *out_zero = NULL;
   return C_REST_OK;
 }
+}
+
+c_rest_error_t c_rest_mem_free(void *ptr) {
+  void *dummy_out = ptr;
+  return c_rest_mem_free_internal(ptr, &dummy_out);
 }
 
 c_rest_error_t c_rest_mem_tracker_print_leaks(void) {
@@ -413,7 +428,9 @@ c_rest_error_t c_rest_mem_tracker_cleanup(void) {
 mem_cleanup_destroy:
   rc = c_rest_mutex_destroy(mem_mutex);
   if (rc != C_REST_OK) {
-    err_rc = rc;
+    if (err_rc == C_REST_OK) {
+      err_rc = rc;
+    }
     goto mem_cleanup_done;
   }
 

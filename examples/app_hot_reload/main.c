@@ -102,6 +102,11 @@ int main(void) {
   exit_code = 0;
 
 cleanup:
+  if (ctx) {
+    rc = c_rest_destroy(ctx);
+    if (rc != C_REST_OK)
+      exit_code = 1;
+  }
   if (hr_ctx) {
     rc = c_rest_hot_reload_destroy(hr_ctx);
     if (rc != C_REST_OK)
@@ -109,11 +114,6 @@ cleanup:
   }
   if (router) {
     rc = c_rest_router_destroy(router);
-    if (rc != C_REST_OK)
-      exit_code = 1;
-  }
-  if (ctx) {
-    rc = c_rest_destroy(ctx);
     if (rc != C_REST_OK)
       exit_code = 1;
   }

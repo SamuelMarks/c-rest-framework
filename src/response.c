@@ -339,42 +339,59 @@ c_rest_error_t c_rest_response_json_obj(struct c_rest_response *res,
 c_rest_error_t c_rest_response_json_dict(struct c_rest_response *res,
                                          const struct c_rest_json_pair *pairs,
                                          size_t count) {
-  JSON_Value *root_val;
+  JSON_Value *root_val = NULL;
   JSON_Object *root_obj;
   size_t i;
-  c_rest_error_t rc;
+  c_rest_error_t rc = C_REST_OK;
 
-  if (!res) {
+  if (!res || (count > 0 && !pairs)) {
     return C_REST_ERROR_GENERIC;
   }
 
   root_val = json_value_init_object();
+  if (!root_val) {
+    return C_REST_ERROR_OOM;
+  }
   root_obj = json_value_get_object(root_val);
 
   for (i = 0; i < count; i++) {
+    JSON_Status jst = JSONSuccess;
+    if (!pairs[i].key) {
+      rc = C_REST_ERROR_INVALID_ARG;
+      goto json_dict_cleanup;
+    }
     switch (pairs[i].type) {
     case C_REST_JSON_TYPE_STRING:
-      json_object_set_string(root_obj, pairs[i].key, pairs[i].str_val);
+      jst = json_object_set_string(root_obj, pairs[i].key,
+                                   pairs[i].str_val ? pairs[i].str_val : "");
       break;
     case C_REST_JSON_TYPE_NUMBER:
-      json_object_set_number(root_obj, pairs[i].key, pairs[i].num_val);
+      jst = json_object_set_number(root_obj, pairs[i].key, pairs[i].num_val);
       break;
     case C_REST_JSON_TYPE_BOOLEAN:
-      json_object_set_boolean(root_obj, pairs[i].key, pairs[i].bool_val);
+      jst = json_object_set_boolean(root_obj, pairs[i].key,
+                                    pairs[i].bool_val ? 1 : 0);
       break;
     case C_REST_JSON_TYPE_NULL:
-      json_object_set_null(root_obj, pairs[i].key);
+      jst = json_object_set_null(root_obj, pairs[i].key);
       break;
+    default:
+      break;
+    }
+    if (jst != JSONSuccess) {
+      rc = C_REST_ERROR_OOM;
+      goto json_dict_cleanup;
     }
   }
 
   rc = c_rest_response_json_obj(res, root_val);
   if (rc != C_REST_OK) {
-    json_value_free(root_val);
-    return rc;
+    goto json_dict_cleanup;
   }
+
+json_dict_cleanup:
   json_value_free(root_val);
-  return C_REST_OK;
+  return rc;
 }
 
 #ifdef C_REST_ENABLE_SERVER_SIDE_TEMPLATE_ENGINE_HTML_RENDERING
@@ -443,6 +460,11 @@ c_rest_error_t c_rest_response_write_chunk(struct c_rest_response *res,
     return C_REST_ERROR_GENERIC;
   }
 
+  ctx = (struct c_rest_connection_context *)res->context;
+  if (!ctx) {
+    return C_REST_ERROR_GENERIC;
+  }
+
   if (!res->headers_sent) {
     rc = c_rest_response_set_header(res, "Transfer-Encoding", "chunked");
     if (rc != C_REST_OK)
@@ -451,11 +473,6 @@ c_rest_error_t c_rest_response_write_chunk(struct c_rest_response *res,
     rc = c_rest_response_send(res);
     if (rc != C_REST_OK)
       return rc;
-  }
-
-  ctx = (struct c_rest_connection_context *)res->context;
-  if (!ctx) {
-    return C_REST_ERROR_GENERIC;
   }
 
   if (res->is_chunked) {

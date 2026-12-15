@@ -56,7 +56,7 @@ int main(void) {
   res = c_rest_init(C_REST_MODALITY_SYNC, &ctx);
   if (res != 0) {
     printf("Failed to init context\n");
-    return 1;
+    goto cleanup;
   }
 
   /* 2. Initialize router */
@@ -87,13 +87,13 @@ int main(void) {
 
   /* 5. Cleanup */
 cleanup:
-  if (router) {
-    res = c_rest_router_destroy(router);
+  if (ctx) {
+    res = c_rest_destroy(ctx);
     if (res != C_REST_OK)
       exit_code = 1;
   }
-  if (ctx) {
-    res = c_rest_destroy(ctx);
+  if (router) {
+    res = c_rest_router_destroy(router);
     if (res != C_REST_OK)
       exit_code = 1;
   }

@@ -162,9 +162,6 @@ static NO_DISCARD c_rest_error_t greenthread_run(struct c_rest_context *ctx) {
 
   state = (struct greenthread_state *)ctx->internal_state;
   state->is_running = 1;
-  state->active_tasks = 0;
-  state->ring_head = 0;
-  state->ring_tail = 0;
 
   if (ctx->logger.log_cb) {
     rc = ctx->logger.log_cb("GREENTHREAD modality run started");
@@ -303,6 +300,9 @@ greenthread_loop_done:
 
 gt_run_cleanup:
   state->is_running = 0;
+  rc = gt_drain_ring(ctx, state);
+  if (rc != C_REST_OK)
+    return rc;
   return err_rc;
 }
 

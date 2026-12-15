@@ -216,9 +216,15 @@ TEST test_template_cases(void) {
       ASSERT_FALSE(rc != C_REST_OK);
     }
 
-    /* Null value for matched key */
+    /* Null value for matched key & NULL keys/values array with count > 0 */
     rc = c_rest_template_init(&ctx, "Null {{b}} test");
     ASSERT_FALSE(rc != C_REST_OK);
+    ASSERT_EQ(C_REST_ERROR_GENERIC,
+              c_rest_template_render(&ctx, NULL, values, 1, &result));
+    ASSERT_EQ(NULL, result);
+    ASSERT_EQ(C_REST_ERROR_GENERIC,
+              c_rest_template_render(&ctx, keys, NULL, 1, &result));
+    ASSERT_EQ(NULL, result);
     rc = c_rest_template_render(&ctx, keys, values, 2, &result);
     ASSERT_FALSE(rc != C_REST_OK);
     ASSERT_FALSE(result == NULL);

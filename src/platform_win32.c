@@ -28,13 +28,12 @@ c_rest_error_t c_rest_platform_init(void) {
 }
 
 c_rest_error_t c_rest_platform_cleanup(void) {
-  int res;
+  int res = WSACleanup();
 #ifdef C_REST_TESTING_MALLOC_HOOK
   c_rest_error_t seam_rc = crf_seam_platform_cleanup_hook();
   if (seam_rc != C_REST_OK)
     return seam_rc;
 #endif
-  res = WSACleanup();
   if (res != 0)
     return C_REST_ERROR_NETWORK;
   return C_REST_OK;

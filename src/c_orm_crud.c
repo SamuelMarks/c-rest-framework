@@ -74,25 +74,32 @@ c_rest_error_t c_rest_orm_init(struct c_rest_db_config *config,
   new_pool->magic = C_REST_ORM_POOL_MAGIC;
 
   if (*pool != NULL) {
-    c_rest_error_t clean_rc = c_rest_orm_cleanup(*pool);
-    if (clean_rc != C_REST_OK) {
-#ifdef C_REST_FRAMEWORK_USE_REAL_C_ORM
-      if (new_pool->db && new_pool->db->vtable &&
-          new_pool->db->vtable->disconnect) {
-        c_orm_error_t disc_rc = new_pool->db->vtable->disconnect(new_pool->db);
-        if (disc_rc != C_ORM_OK) {
-          C_REST_FREE(new_pool);
-          return c_rest_error_from_orm((int)disc_rc);
-        }
-      }
-#endif
-      C_REST_FREE(new_pool);
-      return clean_rc;
+    struct c_orm_pool *old_pool = *pool;
+    if ((size_t)old_pool > 4096U && old_pool->magic == C_REST_ORM_POOL_MAGIC) {
+      *pool = NULL;
+    }
+    rc = c_rest_orm_cleanup(old_pool);
+    if (rc != C_REST_OK) {
+      goto orm_init_cleanup;
     }
   }
 
   *pool = new_pool;
   return C_REST_OK;
+
+orm_init_cleanup:
+#ifdef C_REST_FRAMEWORK_USE_REAL_C_ORM
+  if (new_pool->db && new_pool->db->vtable &&
+      new_pool->db->vtable->disconnect) {
+    c_orm_error_t disc_rc = new_pool->db->vtable->disconnect(new_pool->db);
+    if (disc_rc != C_ORM_OK) {
+      C_REST_FREE(new_pool);
+      return c_rest_error_from_orm((int)disc_rc);
+    }
+  }
+#endif
+  C_REST_FREE(new_pool);
+  return rc;
 }
 
 c_rest_error_t c_rest_orm_cleanup(struct c_orm_pool *pool) {

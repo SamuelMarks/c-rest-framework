@@ -19,16 +19,17 @@ c_rest_error_t c_rest_string_init(c_rest_string *str, size_t initial_capacity) {
   c_rest_error_t rc;
   if (!str)
     return C_REST_ERROR_GENERIC;
+  str->data = NULL;
+  str->length = 0;
+  str->capacity = 0;
   if (initial_capacity == 0)
     initial_capacity = 16;
   rc = C_REST_MALLOC(initial_capacity, &tmp_data);
   if (rc != C_REST_OK) {
-    str->data = NULL;
     return C_REST_LOG_ERR(C_REST_ERROR_GENERIC, "C_REST_MALLOC failed");
   }
   str->data = (char *)tmp_data;
   str->data[0] = '\0';
-  str->length = 0;
   str->capacity = initial_capacity;
   return C_REST_OK;
 }

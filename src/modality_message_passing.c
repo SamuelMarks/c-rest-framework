@@ -259,16 +259,27 @@ message_passing_run(struct c_rest_context *ctx) {
         msg->client_sock = client_sock;
         rc = c_rest_ts_queue_push(&queue, msg);
         if (rc != C_REST_OK) {
-          ctx->allocator.free_cb(msg);
-          q_err = mp_close_sock(ctx, client_sock);
-          if (q_err != C_REST_OK) {
-            goto mp_queue_cleanup;
+          if (!queue.head) {
+            ctx->allocator.free_cb(msg);
+            q_err = mp_close_sock(ctx, client_sock);
+            if (q_err != C_REST_OK) {
+              goto mp_queue_cleanup;
+            }
           }
           q_err = rc;
           goto mp_queue_cleanup;
         }
         rc = c_rest_ts_queue_pop(&queue, &popped);
         if (rc != C_REST_OK) {
+          if (popped) {
+            msg = (struct mp_conn_msg *)popped;
+            sock_for_conn = msg->client_sock;
+            ctx->allocator.free_cb(msg);
+            q_err = mp_close_sock(ctx, sock_for_conn);
+            if (q_err != C_REST_OK) {
+              goto mp_queue_cleanup;
+            }
+          }
           q_err = rc;
           goto mp_queue_cleanup;
         }

@@ -65,7 +65,7 @@ int main(void) {
   res = c_rest_init(C_REST_MODALITY_SYNC, &ctx);
   if (res != 0) {
     printf("Failed to init context\n");
-    return 1;
+    goto cleanup;
   }
 
   /* Configure ORM Connection to a local SQLite database */
@@ -133,13 +133,13 @@ int main(void) {
   exit_code = 0;
 
 cleanup:
-  if (router) {
-    rc = c_rest_router_destroy(router);
+  if (ctx) {
+    rc = c_rest_destroy(ctx);
     if (rc != C_REST_OK)
       exit_code = 1;
   }
-  if (ctx) {
-    rc = c_rest_destroy(ctx);
+  if (router) {
+    rc = c_rest_router_destroy(router);
     if (rc != C_REST_OK)
       exit_code = 1;
   }

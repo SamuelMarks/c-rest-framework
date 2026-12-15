@@ -181,6 +181,16 @@ TEST test_mem_error_branches(void) {
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_mem_tracker_cleanup());
   ASSERT_EQ(C_REST_OK, c_rest_mem_tracker_cleanup());
 
+  /* test c_rest_mutex_lock failure in cleanup + unlock & destroy double fail */
+  ASSERT_EQ(C_REST_OK, c_rest_mem_tracker_init());
+  g_mock_mutex_lock_fail = 1;
+  ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_mem_tracker_cleanup());
+  ASSERT_EQ(1, mem_initialized);
+  g_mock_mutex_unlock_fail = 1;
+  g_mock_mutex_destroy_fail = 1;
+  ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_mem_tracker_cleanup());
+  ASSERT_EQ(0, mem_initialized);
+
   /* test c_rest_internal_strdup with NULL, valid string, and malloc failure */
   {
     char *dup_str = NULL;
@@ -220,9 +230,13 @@ TEST test_mem_error_branches(void) {
     }
   }
 
-  /* test c_rest_mem_realloc with size=0 and mutex_unlock failure in free */
+  /* test c_rest_mem_realloc with size=0 and mutex_lock / mutex_unlock failure
+   */
   ASSERT_EQ(C_REST_OK, c_rest_mem_tracker_init());
   ASSERT_EQ(C_REST_OK, c_rest_mem_malloc(10, "file", 1, &ptr));
+  g_mock_mutex_lock_fail = 1;
+  ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_mem_realloc(ptr, 0, "file", 1, &ptr));
+  ASSERT(ptr != NULL);
   g_mock_mutex_unlock_fail = 1;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_mem_realloc(ptr, 0, "file", 1, &ptr));
   ASSERT_EQ(NULL, ptr);

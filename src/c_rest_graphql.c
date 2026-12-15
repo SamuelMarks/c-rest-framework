@@ -375,7 +375,10 @@ c_rest_error_t c_rest_graphql_parse(const char *query, size_t query_len,
   c_rest_error_t rc;
   c_rest_error_t clean_err = C_REST_OK;
 
-  if (!query || !out_doc)
+  if (!out_doc)
+    return C_REST_ERROR_GENERIC;
+  *out_doc = NULL;
+  if (!query)
     return C_REST_ERROR_GENERIC;
 
   ctx.input = query;
@@ -508,6 +511,7 @@ c_rest_error_t
 c_rest_graphql_schema_init(struct c_rest_graphql_schema **schema) {
   if (!schema)
     return C_REST_ERROR_GENERIC;
+  *schema = NULL;
   if (C_REST_MALLOC(sizeof(struct c_rest_graphql_schema), schema) != 0)
     return C_REST_ERROR_GENERIC;
   (*schema)->resolvers = NULL;

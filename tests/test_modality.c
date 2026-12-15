@@ -782,6 +782,10 @@ TEST test_modality_handle_connection_and_lifecycle(void) {
       ctx->tls_ctx = (struct c_rest_tls_context *)1;
       g_mock_tls_fail = 7;
       ASSERT_EQ(C_REST_OK, c_rest_handle_connection(ctx, accepted_sock));
+      g_mock_tls_fail = 8;
+      ASSERT_NEQ(C_REST_OK, c_rest_handle_connection(ctx, accepted_sock));
+      g_mock_tls_fail = 9;
+      ASSERT_NEQ(C_REST_OK, c_rest_handle_connection(ctx, accepted_sock));
       g_mock_tls_fail = 0;
       ctx->tls_ctx = NULL;
       ASSERT_EQ(C_REST_OK, c_rest_socket_close(accepted_sock));
@@ -1112,6 +1116,24 @@ TEST test_modality_handle_connection_and_lifecycle(void) {
   /* Restore a live db_pool so c_rest_destroy below exercises pool teardown */
   ctx->vtable = &single_process_vtable;
   ASSERT_EQ(C_REST_OK, c_rest_run(ctx));
+
+  /* Also test created_pool rollback when vtable->run fails, and multi-error
+   * precedence in c_rest_destroy */
+  {
+    struct c_rest_context *fail_run_ctx = NULL;
+    ASSERT_EQ(C_REST_OK,
+              c_rest_init(C_REST_MODALITY_SINGLE_PROCESS, &fail_run_ctx));
+    fail_run_ctx->db_config.connection_string = "sqlite://:memory:";
+    fail_run_ctx->logger.log_cb = mock_logger_fail_on_second;
+    g_async_logger_calls = 0;
+    ASSERT_NEQ(C_REST_OK, c_rest_run(fail_run_ctx));
+    ASSERT_EQ(NULL, fail_run_ctx->db_pool);
+    fail_run_ctx->db_pool = (struct c_orm_pool *)2;
+    fail_run_ctx->logger.log_cb = mock_logger_err_cb;
+    fail_run_ctx->sp_server_sock = (c_rest_socket_t)9999;
+    ASSERT_NEQ(C_REST_OK, c_rest_destroy(fail_run_ctx));
+  }
+
   ctx->vtable = NULL;
 
   ctx->db_config.connection_string = NULL;
@@ -1343,6 +1365,19 @@ TEST test_modality_direct_vtables_and_sockets(void) {
       gts->ring_tail = 2;
       gts->active_tasks = 2;
       ASSERT_NEQ(C_REST_OK, greenthread_vtable.destroy(&dummy_ctx_gt));
+
+      /* Exercise gt_drain_ring error return inside gt_run_cleanup */
+      dummy_ctx_gt.internal_state = malloc(sizeof(*gts));
+      gts = (struct gt_layout_test *)dummy_ctx_gt.internal_state;
+      memset(gts, 0, sizeof(*gts));
+      gts->server_sock = C_REST_INVALID_SOCKET;
+      gts->ready_ring[0] = (c_rest_socket_t)9999;
+      gts->ring_tail = 1;
+      gts->active_tasks = 1;
+      dummy_ctx_gt.logger.log_cb = mock_logger_err_cb;
+      ASSERT_NEQ(C_REST_OK, greenthread_vtable.run(&dummy_ctx_gt));
+      dummy_ctx_gt.logger.log_cb = NULL;
+      ASSERT_EQ(C_REST_OK, greenthread_vtable.destroy(&dummy_ctx_gt));
     }
   }
 
@@ -1823,7 +1858,9 @@ TEST test_modality_direct_vtables_and_sockets(void) {
     g_mock_socket_fail = 0;
 
     ctx_tls.tls_ctx = (struct c_rest_tls_context *)1;
-    for (j_mod = 1; j_mod <= 3; j_mod++) {
+    for (j_mod = 1; j_mod <= 9; j_mod++) {
+      if (j_mod > 3 && j_mod < 8)
+        continue;
       g_mock_tls_fail = j_mod;
 
       g_mock_socket_fail = 7;
@@ -2383,6 +2420,22 @@ TEST test_modality_all_engines_coverage(void) {
     g_crf_malloc_hook = NULL;
     g_malloc_fail_count = -1;
 #endif
+
+    /* queue_push post-enqueue unlock failure (queue.head != NULL) */
+    g_mock_socket_fail = 15;
+    g_mock_tsq_fail = 6;
+    ASSERT_NEQ(C_REST_OK, message_passing_vtable.run(mp_ctx));
+    g_mock_tsq_fail = 0;
+
+    /* queue_pop post-dequeue unlock failure (popped != NULL): close ok & fail
+     */
+    g_mock_socket_fail = 15;
+    g_mock_tsq_fail = 17;
+    ASSERT_NEQ(C_REST_OK, message_passing_vtable.run(mp_ctx));
+    g_mock_socket_fail = 6;
+    g_mock_tsq_fail = 17;
+    ASSERT_NEQ(C_REST_OK, message_passing_vtable.run(mp_ctx));
+    g_mock_tsq_fail = 0;
 
     /* queue_pop failure: qd_rc ok & qd_rc fail */
     g_mock_socket_fail = 17;

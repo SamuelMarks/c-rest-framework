@@ -421,9 +421,15 @@ c_rest_error_t c_rest_run(struct c_rest_context *ctx) {
   }
 
   if (ctx->vtable && ctx->vtable->run) {
-    return ctx->vtable->run(ctx);
+    rc = ctx->vtable->run(ctx);
+    if (rc != C_REST_OK) {
+      goto run_cleanup_pool;
+    }
+    return C_REST_OK;
   }
+  rc = C_REST_ERROR_GENERIC;
 
+run_cleanup_pool:
   if (created_pool) {
     struct c_orm_pool *pool_to_clean = ctx->db_pool;
     c_rest_error_t clean_rc;
@@ -437,13 +443,13 @@ c_rest_error_t c_rest_run(struct c_rest_context *ctx) {
       return clean_rc;
   }
 
-  if (ctx->logger.log_cb) {
+  if ((!ctx->vtable || !ctx->vtable->run) && ctx->logger.log_cb) {
     c_rest_error_t lrc = ctx->logger.log_cb(
         "No run loop implemented for the selected modality.");
     if (lrc != C_REST_OK)
       return lrc;
   }
-  return C_REST_ERROR_GENERIC;
+  return rc;
 }
 
 c_rest_error_t c_rest_stop(struct c_rest_context *ctx) {
@@ -484,7 +490,9 @@ c_rest_error_t c_rest_destroy(struct c_rest_context *ctx) {
   destroy_orm:;
     rc = c_rest_orm_cleanup(pool_to_clean);
     if (rc != C_REST_OK) {
-      err_rc = rc;
+      if (err_rc == C_REST_OK) {
+        err_rc = rc;
+      }
       goto destroy_vtable;
     }
   }
@@ -493,7 +501,9 @@ destroy_vtable:
   if (ctx->vtable && ctx->vtable->destroy) {
     rc = ctx->vtable->destroy(ctx);
     if (rc != C_REST_OK) {
-      err_rc = rc;
+      if (err_rc == C_REST_OK) {
+        err_rc = rc;
+      }
       goto destroy_free_ctx;
     }
   }
@@ -520,6 +530,7 @@ c_rest_error_t c_rest_set_multiplatform_env(struct c_rest_context *ctx,
                                             cm_env_t env) {
   struct cm_allocator alloc;
   struct cm_logger logger;
+  c_rest_error_t rc;
 
   if (!ctx || !env) {
     return C_REST_ERROR_GENERIC;
@@ -529,10 +540,14 @@ c_rest_error_t c_rest_set_multiplatform_env(struct c_rest_context *ctx,
 
   alloc.malloc_cb = ctx->allocator.malloc_cb;
   alloc.free_cb = ctx->allocator.free_cb;
-  cm_env_set_allocator(env, &alloc);
+  rc = cm_env_set_allocator(env, &alloc);
+  if (rc != C_REST_OK)
+    return rc;
 
-  logger.log_cb = (void (*)(const char *))ctx->logger.log_cb;
-  cm_env_set_logger(env, &logger);
+  logger.log_cb = ctx->logger.log_cb;
+  rc = cm_env_set_logger(env, &logger);
+  if (rc != C_REST_OK)
+    return rc;
 
   return C_REST_OK;
 }
@@ -556,6 +571,8 @@ struct connection_state {
 static NO_DISCARD c_rest_error_t on_method(c_rest_parser_context *pctx,
                                            const char *method, size_t len) {
   struct connection_state *st = (struct connection_state *)pctx->user_data;
+  C_REST_FREE((void *)(st->method));
+  st->method = NULL;
   if (C_REST_MALLOC(len + 1, &st->method) != 0) {
     st->method = NULL;
     return C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
@@ -572,6 +589,8 @@ static NO_DISCARD c_rest_error_t on_method(c_rest_parser_context *pctx,
 static NO_DISCARD c_rest_error_t on_url(c_rest_parser_context *pctx,
                                         const char *url, size_t len) {
   struct connection_state *st = (struct connection_state *)pctx->user_data;
+  C_REST_FREE((void *)(st->url));
+  st->url = NULL;
   if (C_REST_MALLOC(len + 1, &st->url) != 0) {
     st->url = NULL;
     return C_REST_LOG_ERR(C_REST_ERROR_OOM, "C_REST_MALLOC failed");
@@ -661,6 +680,11 @@ c_rest_error_t c_rest_handle_connection(struct c_rest_context *ctx,
   if (ctx->tls_ctx) {
     rc = c_rest_tls_accept(ctx->tls_ctx, sock, &tls_conn);
     if (rc != C_REST_OK) {
+      if (tls_conn) {
+        c_rest_error_t close_rc = c_rest_tls_close(tls_conn);
+        if (close_rc != C_REST_OK)
+          return close_rc;
+      }
       /* Handshake failed or WANT_READ/WRITE not handled recursively */
       return rc;
     }
@@ -757,6 +781,7 @@ c_rest_error_t c_rest_handle_connection(struct c_rest_context *ctx,
           if (ctx->router) {
             rc = c_rest_router_dispatch(ctx->router, &st.req, &res_obj);
             if (rc != C_REST_OK) {
+              read_eof = 1;
               goto conn_cleanup_req;
             }
           }
@@ -764,6 +789,7 @@ c_rest_error_t c_rest_handle_connection(struct c_rest_context *ctx,
           if (!res_obj.headers_sent) {
             rc = c_rest_response_send(&res_obj);
             if (rc != C_REST_OK) {
+              read_eof = 1;
               goto conn_cleanup_req;
             }
           }

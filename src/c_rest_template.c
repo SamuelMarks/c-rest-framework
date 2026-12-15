@@ -11,7 +11,12 @@ c_rest_error_t c_rest_template_init(struct c_rest_template_context *ctx,
                                     const char *template_str) {
   size_t len;
   char *copy;
-  if (!ctx || !template_str) {
+  if (!ctx) {
+    return C_REST_ERROR_GENERIC;
+  }
+  ctx->template_str = NULL;
+  ctx->template_len = 0;
+  if (!template_str) {
     return C_REST_ERROR_GENERIC;
   }
   len = strlen(template_str);
@@ -49,7 +54,11 @@ c_rest_error_t c_rest_template_render(const struct c_rest_template_context *ctx,
   const char *p;
   size_t i;
 
-  if (!ctx || !ctx->template_str || !out_result) {
+  if (!out_result) {
+    return C_REST_ERROR_GENERIC;
+  }
+  *out_result = NULL;
+  if (!ctx || !ctx->template_str || (count > 0 && (!keys || !values))) {
     return C_REST_ERROR_GENERIC;
   }
 

@@ -324,21 +324,27 @@ c_rest_error_t c_rest_hot_reload_poll(c_rest_hot_reload_ctx_t *ctx,
 static NO_DISCARD c_rest_error_t
 watcher_thread_destroy(c_rest_hot_reload_ctx_t *ctx) {
   c_rest_thread_t th = ctx->watcher_thread;
-#ifdef C_REST_TESTING_MALLOC_HOOK
   c_rest_error_t rc;
-#endif
   ctx->watcher_thread = (c_rest_thread_t)0;
-#ifdef C_REST_TESTING_MALLOC_HOOK
-  rc = crf_seam_hot_reload_check(1, C_REST_ERROR_GENERIC);
-  if (rc != C_REST_OK)
-    return rc;
-#endif
 #ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
   if (ctx->cm_env) {
-    return (c_rest_error_t)cm_thread_join(ctx->cm_env, (cm_thread_t)th);
+    rc = (c_rest_error_t)cm_thread_join(ctx->cm_env, (cm_thread_t)th);
+    if (rc != C_REST_OK)
+      return rc;
+    goto watcher_join_seam;
   }
 #endif
-  return c_rest_thread_join(th);
+  rc = c_rest_thread_join(th);
+  if (rc != C_REST_OK)
+    return rc;
+#ifdef C_REST_FRAMEWORK_MULTIPLATFORM_INTEGRATION
+watcher_join_seam:;
+#endif
+#ifdef C_REST_TESTING_MALLOC_HOOK
+  return crf_seam_hot_reload_check(1, C_REST_ERROR_GENERIC);
+#else
+  return rc;
+#endif
 }
 
 c_rest_error_t c_rest_hot_reload_start(c_rest_hot_reload_ctx_t *ctx,
@@ -360,7 +366,7 @@ c_rest_error_t c_rest_hot_reload_start(c_rest_hot_reload_ctx_t *ctx,
   if (ctx->cm_env) {
     thread_err =
         cm_thread_create(ctx->cm_env, (cm_thread_t *)&ctx->watcher_thread,
-                         (void (*)(void *))watcher_thread_func, ctx);
+                         watcher_thread_func, ctx);
   } else {
     thread_err = (c_rest_error_t)c_rest_thread_create(&ctx->watcher_thread,
                                                       watcher_thread_func, ctx);
@@ -380,8 +386,12 @@ c_rest_error_t c_rest_hot_reload_start(c_rest_hot_reload_ctx_t *ctx,
 
   rc = hot_reload_log(ctx, "[HOT RELOAD] Started watcher thread");
   if (rc != C_REST_OK) {
+    c_rest_error_t join_rc;
     ctx->state = C_REST_HOT_RELOAD_STATE_STOPPED;
-    return (c_rest_error_t)((int)rc | (int)watcher_thread_destroy(ctx));
+    join_rc = watcher_thread_destroy(ctx);
+    if (join_rc != C_REST_OK)
+      return join_rc;
+    return rc;
   }
   return C_REST_OK;
 }
