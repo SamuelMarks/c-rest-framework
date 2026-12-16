@@ -28,7 +28,7 @@ function(c_rest_wine_msvc_pre_project)
     endif()
 
     set(_ar_cmd "<CMAKE_AR> /nologo /OUT:<TARGET> <LINK_FLAGS> <OBJECTS>")
-    set(_ar_retry "${_ar_cmd} && test -f <TARGET> || (sleep 1 && ${_ar_cmd} && test -f <TARGET>)")
+    set(_ar_retry "${_ar_cmd} && test -s <TARGET> || (rm -f <TARGET> && sleep 1 && ${_ar_cmd} && test -s <TARGET>)")
 
     foreach(_lang IN ITEMS C CXX)
         set(_ld_base "<CMAKE_LINKER> /nologo <OBJECTS> ${CMAKE_${_lang}_LINK_FLAGS} <LINK_FLAGS> <LINK_LIBRARIES> /out:<TARGET> /implib:<TARGET_IMPLIB> /pdb:<TARGET_PDB>")
@@ -37,10 +37,10 @@ function(c_rest_wine_msvc_pre_project)
 
         set(CMAKE_${_lang}_CREATE_STATIC_LIBRARY "${_ar_retry}" CACHE STRING "" FORCE)
         set(CMAKE_${_lang}_LINK_EXECUTABLE
-            "${_exe_cmd} && test -f <TARGET> || (sleep 1 && ${_exe_cmd} && test -f <TARGET>)"
+            "${_exe_cmd} && test -s <TARGET> || (rm -f <TARGET> && sleep 1 && ${_exe_cmd} && test -s <TARGET>)"
             CACHE STRING "" FORCE)
         set(CMAKE_${_lang}_CREATE_SHARED_LIBRARY
-            "${_dll_cmd} && test -f <TARGET> || (sleep 1 && ${_dll_cmd} && test -f <TARGET>)"
+            "${_dll_cmd} && test -s <TARGET> || (rm -f <TARGET> && sleep 1 && ${_dll_cmd} && test -s <TARGET>)"
             CACHE STRING "" FORCE)
     endforeach()
 endfunction()

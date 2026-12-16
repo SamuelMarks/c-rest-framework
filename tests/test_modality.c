@@ -302,6 +302,8 @@ TEST test_modality_vtable_error_branches(void) {
   memset(&async_st, 0, sizeof(async_st));
   memset(&dummy_evloop, 0, sizeof(dummy_evloop));
 
+  ASSERT_EQ(C_REST_OK, c_rest_platform_init());
+
   ctx.allocator.malloc_cb = malloc;
   ctx.allocator.free_cb = free;
   ctx.listen_address = "127.0.0.1";
@@ -570,6 +572,7 @@ TEST test_modality_vtable_error_branches(void) {
   ctx.internal_state = &sync_st;
   sync_st.server_sock = C_REST_INVALID_SOCKET;
   ASSERT_EQ(C_REST_OK, sync_vtable.destroy(&ctx));
+  ASSERT_EQ(C_REST_OK, c_rest_platform_cleanup());
 
   PASS();
 }
@@ -936,6 +939,7 @@ TEST test_modality_handle_connection_and_lifecycle(void) {
     ASSERT_NEQ(C_REST_OK, c_rest_stop(&mctx));
 
     mctx.db_pool = (void *)1;
+    ASSERT_EQ(C_REST_OK, c_rest_platform_init());
     ASSERT_NEQ(C_REST_OK, c_rest_destroy(&mctx));
 
     mctx.db_pool = (void *)1;
@@ -946,9 +950,11 @@ TEST test_modality_handle_connection_and_lifecycle(void) {
 
     mctx.db_pool = (void *)2;
     mctx.logger.log_cb = NULL;
+    ASSERT_EQ(C_REST_OK, c_rest_platform_init());
     ASSERT_NEQ(C_REST_OK, c_rest_destroy(&mctx));
 
     mctx.db_pool = NULL;
+    ASSERT_EQ(C_REST_OK, c_rest_platform_init());
     g_mock_platform_cleanup_fail = 1;
     ASSERT_NEQ(C_REST_OK, c_rest_destroy(&mctx));
     g_mock_platform_cleanup_fail = 0;
@@ -1190,6 +1196,7 @@ TEST test_modality_handle_connection_and_lifecycle(void) {
 
 TEST test_modality_direct_vtables_and_sockets(void) {
   struct c_rest_router *router = NULL;
+  ASSERT_EQ(C_REST_OK, c_rest_platform_init());
   ASSERT_EQ(C_REST_OK, c_rest_router_init(&router));
   ASSERT_EQ(C_REST_OK,
             c_rest_router_add(router, "POST", "/test", my_dummy_handler, NULL));
@@ -2079,6 +2086,7 @@ TEST test_modality_direct_vtables_and_sockets(void) {
   }
 
   ASSERT_EQ(C_REST_OK, c_rest_router_destroy(router));
+  ASSERT_EQ(C_REST_OK, c_rest_platform_cleanup());
   PASS();
 }
 
