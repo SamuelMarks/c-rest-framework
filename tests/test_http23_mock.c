@@ -1,7 +1,6 @@
 /* clang-format off */
 #include "c_rest_error.h"
 #include "greatest.h"
-#include "greatest_clean.h"
 #include <string.h>
 
 #undef C_REST_EXPORT
@@ -36,10 +35,7 @@ test_c_rest_http23_ctx_destroy(c_rest_http23_ctx_t *ctx);
 
 /* clang-format on */
 
-static void reset_mocks(void *data) {
-  (void)data;
-  g_mock_req_cleanup_countdown = -1;
-}
+SETUP_CB(reset_mocks) { g_mock_req_cleanup_countdown = -1; }
 
 TEST test_http23_error_branches(void) {
   c_rest_http23_ctx_t *ctx = NULL;
@@ -64,7 +60,7 @@ TEST test_http23_error_branches(void) {
   ASSERT_EQ(C_REST_OK, c_rest_http23_ctx_init(C_REST_PROTOCOL_HTTP2, &ctx));
   g_mock_req_cleanup_countdown = 0;
   ASSERT_EQ(C_REST_ERROR_GENERIC, test_c_rest_http23_ctx_destroy(ctx));
-  reset_mocks(NULL);
+  ASSERT_OK(reset_mocks(NULL));
 
   PASS();
 }

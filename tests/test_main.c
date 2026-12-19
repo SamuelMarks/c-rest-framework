@@ -58,14 +58,18 @@ GREATEST_MAIN_DEFS();
 int main(int argc, char **argv) {
   GREATEST_MAIN_BEGIN();
 #if !defined(CDD_DOS) && defined(C_REST_TESTING_MALLOC_HOOK)
+  if (crf_seam_bind_json_allocators() != C_REST_OK) {
+    return EXIT_FAILURE;
+  }
   json_set_allocation_functions(test_c_rest_default_malloc,
-                                test_c_rest_internal_free);
+                                test_c_rest_default_free);
 #endif
 
   RUN_SUITE(core_lifecycle_suite);
   RUN_SUITE(log_suite);
   RUN_SUITE(endian_suite);
   RUN_SUITE(pool_suite);
+  RUN_SUITE(greatest_oom_suite);
   RUN_SUITE(full_multipart_streaming_suite);
 #ifdef C_REST_ENABLE_SERVER_SENT_EVENTS_SSE
   RUN_SUITE(sse_suite);

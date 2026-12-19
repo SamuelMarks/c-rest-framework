@@ -20,7 +20,13 @@ extern "C" {
 /** @brief Internal wrapper for malloc to allow mocking. */
 #ifndef CRF_INTERNAL_MALLOC
 #ifdef C_REST_TESTING_MALLOC_HOOK
+/** @brief Optional malloc override hook for OOM testing. */
 C_REST_EXPORT extern void *(*g_crf_malloc_hook)(size_t);
+/**
+ * @brief Internal malloc entry point honoring g_crf_malloc_hook.
+ * @param size Number of bytes to allocate.
+ * @return Allocated memory pointer or NULL on failure.
+ */
 C_REST_EXPORT void *test_c_rest_internal_malloc(size_t size);
 #define CRF_INTERNAL_MALLOC test_c_rest_internal_malloc
 #else
@@ -31,7 +37,14 @@ C_REST_EXPORT void *test_c_rest_internal_malloc(size_t size);
 /** @brief Internal wrapper for calloc to allow mocking. */
 #ifndef CRF_INTERNAL_CALLOC
 #ifdef C_REST_TESTING_MALLOC_HOOK
+/** @brief Optional calloc override hook for OOM testing. */
 C_REST_EXPORT extern void *(*g_crf_calloc_hook)(size_t, size_t);
+/**
+ * @brief Internal calloc entry point honoring g_crf_calloc_hook.
+ * @param count Element count.
+ * @param size Element byte size.
+ * @return Zero-initialized memory pointer or NULL on failure.
+ */
 C_REST_EXPORT void *test_c_rest_internal_calloc(size_t count, size_t size);
 #define CRF_INTERNAL_CALLOC test_c_rest_internal_calloc
 #else
@@ -42,7 +55,14 @@ C_REST_EXPORT void *test_c_rest_internal_calloc(size_t count, size_t size);
 /** @brief Internal wrapper for realloc to allow mocking. */
 #ifndef CRF_INTERNAL_REALLOC
 #ifdef C_REST_TESTING_MALLOC_HOOK
+/** @brief Optional realloc override hook for OOM testing. */
 C_REST_EXPORT extern void *(*g_crf_realloc_hook)(void *, size_t);
+/**
+ * @brief Internal realloc entry point honoring g_crf_realloc_hook.
+ * @param ptr Existing allocation pointer (or NULL).
+ * @param size Requested new byte capacity.
+ * @return Resized memory pointer or NULL on failure.
+ */
 C_REST_EXPORT void *test_c_rest_internal_realloc(void *ptr, size_t size);
 #define CRF_INTERNAL_REALLOC test_c_rest_internal_realloc
 #else
@@ -53,9 +73,37 @@ C_REST_EXPORT void *test_c_rest_internal_realloc(void *ptr, size_t size);
 /** @brief Internal wrapper for free. */
 #ifndef CRF_INTERNAL_FREE
 #ifdef C_REST_TESTING_MALLOC_HOOK
+/** @brief Optional free override hook for tracked OOM testing. */
+C_REST_EXPORT extern void (*g_crf_free_hook)(void *);
+/**
+ * @brief Internal free entry point honoring g_crf_free_hook.
+ * @param ptr Pointer to free.
+ */
 C_REST_EXPORT void test_c_rest_internal_free(void *ptr);
+/**
+ * @brief Unhooked CRT free wrapper for cross-DLL heap safety.
+ * @param ptr Pointer to free.
+ */
+C_REST_EXPORT void test_c_rest_default_free(void *ptr);
+/**
+ * @brief Unhooked CRT malloc wrapper for cross-DLL heap safety.
+ * @param size Number of bytes to allocate.
+ * @return Allocated memory pointer or NULL.
+ */
 C_REST_EXPORT void *test_c_rest_default_malloc(size_t size);
+/**
+ * @brief Unhooked CRT calloc wrapper for cross-DLL heap safety.
+ * @param count Element count.
+ * @param size Element byte size.
+ * @return Zero-initialized memory pointer or NULL.
+ */
 C_REST_EXPORT void *test_c_rest_default_calloc(size_t count, size_t size);
+/**
+ * @brief Unhooked CRT realloc wrapper for cross-DLL heap safety.
+ * @param ptr Existing pointer (or NULL).
+ * @param size Requested new byte capacity.
+ * @return Resized memory pointer or NULL.
+ */
 C_REST_EXPORT void *test_c_rest_default_realloc(void *ptr, size_t size);
 #define CRF_INTERNAL_FREE test_c_rest_internal_free
 #else
@@ -88,10 +136,11 @@ C_REST_EXPORT void *test_c_rest_default_realloc(void *ptr, size_t size);
 #define malloc test_c_rest_default_malloc
 #define calloc test_c_rest_default_calloc
 #define realloc test_c_rest_default_realloc
-#define free test_c_rest_internal_free
+#define free test_c_rest_default_free
 #endif
 
 #ifdef C_REST_TESTING_MALLOC_HOOK
+/** @brief Optional strdup override hook for OOM testing. */
 C_REST_EXPORT extern char *(*g_crf_strdup_hook)(const char *);
 #endif
 

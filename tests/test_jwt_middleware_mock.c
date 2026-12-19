@@ -1,7 +1,6 @@
 /* clang-format off */
 #include "c_rest_error.h"
 #include "greatest.h"
-#include "greatest_clean.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -61,8 +60,7 @@ static c_rest_error_t mock_c_rest_response_set_header(struct c_rest_response *re
 
 /* clang-format on */
 
-static void reset_mocks(void *data) {
-  (void)data;
+SETUP_CB(reset_mocks) {
   s_jwt_mock_res_status_fail = 0;
   g_mock_res_html_fail = 0;
   g_mock_res_header_fail = 0;

@@ -9,7 +9,6 @@
 #include "c_rest_orm.h"
 #include "c_rest_orm_crud.h"
 #include "greatest.h"
-#include "greatest_clean.h"
 #include <string.h>
 
 #include "c_rest_response.h"
@@ -224,8 +223,7 @@ static void *orm_fail_malloc_at(size_t size) {
   return malloc(size);
 }
 
-static void reset_mocks(void *data) {
-  (void)data;
+SETUP_CB(reset_mocks) {
   g_mock_res_json_fail = 0;
   g_mock_res_status_fail = 0;
   g_mock_cfs_path_init_fail = 0;

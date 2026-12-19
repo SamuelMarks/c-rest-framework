@@ -336,8 +336,8 @@ c_rest_error_t c_rest_init(enum c_rest_modality_type type,
 
   ctx->modality = type;
 #ifdef C_REST_TESTING_MALLOC_HOOK
-  ctx->allocator.malloc_cb = g_crf_malloc_hook ? g_crf_malloc_hook : malloc;
-  ctx->allocator.free_cb = free;
+  ctx->allocator.malloc_cb = test_c_rest_internal_malloc;
+  ctx->allocator.free_cb = test_c_rest_internal_free;
 #else
   ctx->allocator.malloc_cb = malloc;
   ctx->allocator.free_cb = free;

@@ -39,10 +39,6 @@ static void *fail_malloc_always(size_t size) {
   return NULL;
 }
 
-static int check_str_eq(const char *actual, const char *expected) {
-  return strcmp(actual, expected) != 0;
-}
-
 static c_rest_error_t dummy_template_data_provider(struct c_rest_request *req,
                                                    const char ***out_keys,
                                                    const char ***out_values,
@@ -132,7 +128,7 @@ TEST test_template_cases(void) {
     rc = c_rest_template_render(&ctx, keys, values, 2, &result);
     ASSERT_FALSE(rc != C_REST_OK);
     ASSERT_FALSE(result == NULL);
-    ASSERT_FALSE(check_str_eq(result, "Hello World, I am Mr!"));
+    ASSERT_STR_EQ("Hello World, I am Mr!", result);
     C_REST_FREE(result);
     result = NULL;
 
@@ -151,7 +147,7 @@ TEST test_template_cases(void) {
     rc = c_rest_template_render(&ctx, keys, values, 1, &result);
     ASSERT_FALSE(rc != C_REST_OK);
     ASSERT_FALSE(result == NULL);
-    ASSERT_FALSE(check_str_eq(result, "Hello World, {{title}}"));
+    ASSERT_STR_EQ("Hello World, {{title}}", result);
     C_REST_FREE(result);
     result = NULL;
 
@@ -170,7 +166,7 @@ TEST test_template_cases(void) {
     rc = c_rest_template_render(&ctx, keys, values, 1, &result);
     ASSERT_FALSE(rc != C_REST_OK);
     ASSERT_FALSE(result == NULL);
-    ASSERT_FALSE(check_str_eq(result, "bb"));
+    ASSERT_STR_EQ("bb", result);
     C_REST_FREE(result);
     result = NULL;
     rc = c_rest_template_destroy(&ctx);
@@ -182,7 +178,7 @@ TEST test_template_cases(void) {
     rc = c_rest_template_render(&ctx, keys, values, 0, &result);
     ASSERT_FALSE(rc != C_REST_OK);
     ASSERT_FALSE(result == NULL);
-    ASSERT_FALSE(check_str_eq(result, "Hello {{name"));
+    ASSERT_STR_EQ("Hello {{name", result);
     C_REST_FREE(result);
     result = NULL;
     rc = c_rest_template_destroy(&ctx);
@@ -194,7 +190,7 @@ TEST test_template_cases(void) {
     rc = c_rest_template_render(&ctx, keys, values, 0, &result);
     ASSERT_FALSE(rc != C_REST_OK);
     ASSERT_FALSE(result == NULL);
-    ASSERT_FALSE(check_str_eq(result, "Hello {{name}foo"));
+    ASSERT_STR_EQ("Hello {{name}foo", result);
     C_REST_FREE(result);
     result = NULL;
     rc = c_rest_template_destroy(&ctx);
@@ -209,7 +205,7 @@ TEST test_template_cases(void) {
       rc = c_rest_template_render(&ctx, null_keys, null_values, 2, &result);
       ASSERT_FALSE(rc != C_REST_OK);
       ASSERT_FALSE(result == NULL);
-      ASSERT_FALSE(check_str_eq(result, "Hello 2"));
+      ASSERT_STR_EQ("Hello 2", result);
       C_REST_FREE(result);
       result = NULL;
       rc = c_rest_template_destroy(&ctx);
@@ -228,7 +224,7 @@ TEST test_template_cases(void) {
     rc = c_rest_template_render(&ctx, keys, values, 2, &result);
     ASSERT_FALSE(rc != C_REST_OK);
     ASSERT_FALSE(result == NULL);
-    ASSERT_FALSE(check_str_eq(result, "Null  test"));
+    ASSERT_STR_EQ("Null  test", result);
     C_REST_FREE(result);
     result = NULL;
     rc = c_rest_template_destroy(&ctx);
@@ -363,7 +359,7 @@ TEST test_template_cases(void) {
     ASSERT_FALSE(rc != C_REST_OK);
     ASSERT_FALSE(res.status_code != 200);
     ASSERT_FALSE(res.body == NULL);
-    ASSERT_FALSE(check_str_eq(res.body, "Welcome Alice! Role: Admin"));
+    ASSERT_STR_EQ("Welcome Alice! Role: Admin", res.body);
 
     rc = c_rest_response_cleanup(&res);
     ASSERT_FALSE(rc != C_REST_OK);

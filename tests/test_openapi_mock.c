@@ -1,7 +1,6 @@
 /* clang-format off */
 #include "c_rest_error.h"
 #include "greatest.h"
-#include "greatest_clean.h"
 #include <string.h>
 #include "c_rest_mem.h"
 
@@ -80,8 +79,7 @@ static void *fail_malloc(size_t size) {
 
 /* clang-format on */
 
-static void reset_mocks(void *data) {
-  (void)data;
+SETUP_CB(reset_mocks) {
   g_local_res_status_fail = 0;
   g_mock_res_json_fail = 0;
   g_mock_res_html_fail = 0;

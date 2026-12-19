@@ -1,7 +1,6 @@
 /* clang-format off */
 #include "c_rest_error.h"
 #include "greatest.h"
-#include "greatest_clean.h"
 #include <string.h>
 
 #include "c_rest_platform.h"
@@ -17,8 +16,7 @@ static void *fail_malloc(size_t size) {
   return NULL;
 }
 
-static void reset_mocks(void *data) {
-  (void)data;
+SETUP_CB(reset_mocks) {
 #ifdef C_REST_TESTING_MALLOC_HOOK
   g_mock_socket_fail = 0;
   g_mock_tls_fail = 0;

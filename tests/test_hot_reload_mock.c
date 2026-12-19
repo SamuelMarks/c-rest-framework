@@ -1,7 +1,6 @@
 /* clang-format off */
 #include "c_rest_error.h"
 #include "greatest.h"
-#include "greatest_clean.h"
 #include <string.h>
 
 #undef C_REST_EXPORT
@@ -46,8 +45,7 @@ static cfs_errc mock_cfs_last_write_time(const cfs_path *p,
 #undef c_rest_thread_join
 /* clang-format on */
 
-static void reset_mocks(void *data) {
-  (void)data;
+SETUP_CB(reset_mocks) {
   g_mock_join_fail = 0;
   g_mock_cfs_exists_fail = 0;
   g_mock_cfs_mtime_fail = 0;

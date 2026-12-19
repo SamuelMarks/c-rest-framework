@@ -2,10 +2,12 @@
 #define C_REST_TEST_PROTOS_H
 
 /* clang-format off */
+#if defined(_WIN32) && !defined(MOCK_WINSOCK2_H)
+#include <winsock2.h>
+#endif
 #include "c_rest_error.h"
 #include "c_rest_testing_mocks.h"
 #include "greatest.h"
-#include "greatest_clean.h"
 /* clang-format on */
 
 #ifdef __cplusplus
@@ -19,6 +21,7 @@ extern int g_accept_calls;
 SUITE_EXTERN(log_suite);
 SUITE_EXTERN(endian_suite);
 SUITE_EXTERN(pool_suite);
+SUITE_EXTERN(greatest_oom_suite);
 SUITE_EXTERN(full_multipart_streaming_suite);
 SUITE_EXTERN(time_suite);
 SUITE_EXTERN(list_suite);

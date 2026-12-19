@@ -8,6 +8,7 @@
 C_REST_EXPORT void *(*g_crf_malloc_hook)(size_t) = NULL;
 C_REST_EXPORT void *(*g_crf_calloc_hook)(size_t, size_t) = NULL;
 C_REST_EXPORT void *(*g_crf_realloc_hook)(void *, size_t) = NULL;
+C_REST_EXPORT void (*g_crf_free_hook)(void *) = NULL;
 C_REST_EXPORT char *(*g_crf_strdup_hook)(const char *) = NULL;
 
 C_REST_EXPORT void *test_c_rest_internal_malloc(size_t size) {
@@ -26,6 +27,14 @@ C_REST_EXPORT void *test_c_rest_internal_realloc(void *ptr, size_t size) {
 }
 
 C_REST_EXPORT void test_c_rest_internal_free(void *ptr) {
+  if (g_crf_free_hook) {
+    g_crf_free_hook(ptr);
+    return;
+  }
+  free(ptr);
+}
+
+C_REST_EXPORT void test_c_rest_default_free(void *ptr) {
   free(ptr);
 }
 

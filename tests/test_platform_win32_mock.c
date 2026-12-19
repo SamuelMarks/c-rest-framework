@@ -35,7 +35,6 @@
 #include "c_rest_platform.h"
 #include "c_rest_testing_mocks.h"
 #include "greatest.h"
-#include "greatest_clean.h"
 #include "winsock2.h"
 #include "process.h"
 /* clang-format on */

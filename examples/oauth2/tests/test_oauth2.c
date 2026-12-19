@@ -6,7 +6,6 @@
 #include "c_rest_error.h"
 #include "c_rest_mem.h"
 #include "greatest.h"
-#include "greatest_clean.h"
 #include "oauth2_client.h"
 #include "oauth2_server.h"
 #include "c_orm_db.h"

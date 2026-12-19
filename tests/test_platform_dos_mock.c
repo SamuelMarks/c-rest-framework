@@ -27,7 +27,6 @@
 /* clang-format off */
 #include "c_rest_error.h"
 #include "greatest.h"
-#include "greatest_clean.h"
 
 #undef C_REST_EXPORT
 #define C_REST_EXPORT

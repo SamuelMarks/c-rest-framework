@@ -241,6 +241,9 @@ function(c_rest_init_build_targets)
     set(_dos_stack "")
     if(_is_msvc)
         target_compile_options(c_rest_framework_build_flags INTERFACE "$<BUILD_INTERFACE:/W4;/WX>")
+        if(NOT DEFINED MSVC_VERSION OR MSVC_VERSION GREATER_EQUAL 1910)
+            target_compile_options(c_rest_framework_build_flags INTERFACE "$<BUILD_INTERFACE:/permissive->")
+        endif()
         if(MSVC_VERSION GREATER_EQUAL 1800
            AND NOT CMAKE_CROSSCOMPILING_EMULATOR MATCHES "wine"
            AND NOT "${_msvc_dbg_fmt}" MATCHES "Embedded")
@@ -271,7 +274,7 @@ function(c_rest_init_build_targets)
         include(CheckCCompilerFlag)
         include(CMakePushCheckState)
         target_compile_options(c_rest_framework_build_flags INTERFACE
-            "$<BUILD_INTERFACE:-ansi;-pedantic;-pedantic-errors;-Wall;-Wextra;-Werror;-Wformat=2;-Wshadow;-Wwrite-strings;-Wstrict-prototypes;-Wmissing-prototypes;-Wdeclaration-after-statement;-Wpointer-arith;-Wold-style-definition;-Wredundant-decls;-Wnested-externs;-Wvla;-Winit-self>")
+            "$<BUILD_INTERFACE:-ansi;-pedantic;-pedantic-errors;-Wall;-Wextra;-Werror;-Wformat=2;-Wformat-security;-Wshadow;-Wwrite-strings;-Wstrict-prototypes;-Wmissing-prototypes;-Wmissing-declarations;-Wdeclaration-after-statement;-Wpointer-arith;-Wold-style-definition;-Wredundant-decls;-Wnested-externs;-Wvla;-Winit-self;-Wundef;-Wcast-align;-Wfloat-equal>")
 
         cmake_push_check_state()
         set(CMAKE_REQUIRED_FLAGS "-Werror")

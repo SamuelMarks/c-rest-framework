@@ -97,6 +97,16 @@ mock_c_rest_thread_create(c_rest_thread_t *thread,
 NO_DISCARD C_REST_EXPORT extern c_rest_error_t
 crf_seam_modality_platform_init(void);
 
+#ifndef CDD_DOS
+/**
+ * @brief Bind parson JSON allocators inside c-rest-framework to the internal
+ * testable allocator hooks (ensuring cross-DLL static parson synchronization).
+ * @return C_REST_OK.
+ */
+NO_DISCARD C_REST_EXPORT extern c_rest_error_t
+crf_seam_bind_json_allocators(void);
+#endif
+
 /**
  * @brief Seam hook for c_rest_platform_cleanup fault injection.
  * @return C_REST_OK on success, error code otherwise.

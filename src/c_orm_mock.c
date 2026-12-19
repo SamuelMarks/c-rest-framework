@@ -14,6 +14,9 @@
 #include "c_rest_client.h"
 #include "c_rest_crypto.h"
 #include "c_rest_base64.h"
+#ifndef CDD_DOS
+#include <parson.h>
+#endif
 #include <stddef.h>
 #include <string.h>
 /* clang-format on */
@@ -193,6 +196,14 @@ c_rest_error_t crf_seam_modality_platform_init(void) {
     return C_REST_ERROR_GENERIC;
   return c_rest_platform_init();
 }
+
+#if defined(C_REST_TESTING_MALLOC_HOOK) && !defined(CDD_DOS)
+c_rest_error_t crf_seam_bind_json_allocators(void) {
+  json_set_allocation_functions(test_c_rest_internal_malloc,
+                                test_c_rest_internal_free);
+  return C_REST_OK;
+}
+#endif
 
 c_rest_error_t crf_seam_platform_cleanup_hook(void) {
   return g_mock_platform_cleanup_fail ? C_REST_ERROR_GENERIC : C_REST_OK;

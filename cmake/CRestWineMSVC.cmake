@@ -1,6 +1,6 @@
 include_guard(GLOBAL)
 
-# Pre-project() hook: configure MSVC link/lib retry wrappers when running cl.exe under Wine.
+# Pre-project() hook: locate MSVC lib.exe and link.exe when running cl.exe under Wine.
 function(c_rest_wine_msvc_pre_project)
     if(NOT (CMAKE_CROSSCOMPILING_EMULATOR MATCHES "wine" AND CMAKE_C_COMPILER MATCHES "cl"))
         return()
@@ -26,37 +26,55 @@ function(c_rest_wine_msvc_pre_project)
     else()
         set(CMAKE_LINKER "link.exe" CACHE FILEPATH "Linker" FORCE)
     endif()
-
-    set(_ar_cmd "<CMAKE_AR> /nologo /OUT:<TARGET> <LINK_FLAGS> <OBJECTS>")
-    set(_ar_retry "${_ar_cmd} && test -s <TARGET> || (rm -f <TARGET> && sleep 1 && ${_ar_cmd} && test -s <TARGET>)")
-
-    foreach(_lang IN ITEMS C CXX)
-        set(_ld_base "<CMAKE_LINKER> /nologo <OBJECTS> ${CMAKE_${_lang}_LINK_FLAGS} <LINK_FLAGS> <LINK_LIBRARIES> /out:<TARGET> /implib:<TARGET_IMPLIB> /pdb:<TARGET_PDB>")
-        set(_exe_cmd "${_ld_base} /version:<TARGET_VERSION_MAJOR>.<TARGET_VERSION_MINOR>")
-        set(_dll_cmd "${_ld_base} /dll /version:<TARGET_VERSION_MAJOR>.<TARGET_VERSION_MINOR>")
-
-        set(CMAKE_${_lang}_CREATE_STATIC_LIBRARY "${_ar_retry}" CACHE STRING "" FORCE)
-        set(CMAKE_${_lang}_LINK_EXECUTABLE
-            "${_exe_cmd} && test -s <TARGET> || (rm -f <TARGET> && sleep 1 && ${_exe_cmd} && test -s <TARGET>)"
-            CACHE STRING "" FORCE)
-        set(CMAKE_${_lang}_CREATE_SHARED_LIBRARY
-            "${_dll_cmd} && test -s <TARGET> || (rm -f <TARGET> && sleep 1 && ${_dll_cmd} && test -s <TARGET>)"
-            CACHE STRING "" FORCE)
-    endforeach()
 endfunction()
 
-# Post-project() hook: configure compile retry wrapper and pre-seed try_compile checks under Wine.
+# Post-project() hook: configure compile/archive/link retry wrappers and pre-seed try_compile checks under Wine.
 function(c_rest_wine_msvc_post_project)
     if(NOT (MSVC AND CMAKE_CROSSCOMPILING_EMULATOR MATCHES "wine"))
         return()
     endif()
 
+    set(_retry_sh "${PROJECT_BINARY_DIR}/crf_wine_retry.sh")
+    file(WRITE "${_retry_sh}"
+"#!/bin/sh
+TARGET=\"$1\"
+shift
+rm -f \"$TARGET\"
+\"$@\" && test -s \"$TARGET\" && exit 0
+rm -f \"$TARGET\"
+sleep 1
+\"$@\" && test -s \"$TARGET\" && exit 0
+rm -f \"$TARGET\"
+sleep 2
+\"$@\" && test -s \"$TARGET\" && exit 0
+rm -f \"$TARGET\"
+sleep 4
+\"$@\" && test -s \"$TARGET\"
+")
+
     string(REPLACE "/FS" "" _compile_obj "${CMAKE_C_COMPILE_OBJECT}")
-    if(NOT _compile_obj MATCHES "test -s")
-        set(_compile_obj
-            "${_compile_obj} && test -s <OBJECT> || (rm -f <OBJECT> && sleep 1 && ${_compile_obj} && test -s <OBJECT>) || (rm -f <OBJECT> && sleep 2 && ${_compile_obj} && test -s <OBJECT>)")
+    if(NOT _compile_obj MATCHES "crf_wine_retry\\.sh")
+        set(_compile_obj "/bin/sh \"${_retry_sh}\" <OBJECT> ${_compile_obj}")
     endif()
     set(CMAKE_C_COMPILE_OBJECT "${_compile_obj}" PARENT_SCOPE)
+
+    set(_ar_rule "${CMAKE_C_CREATE_STATIC_LIBRARY}")
+    if(_ar_rule AND NOT _ar_rule MATCHES "crf_wine_retry\\.sh")
+        string(REPLACE "<CMAKE_AR>" "/bin/sh \"${_retry_sh}\" <TARGET> <CMAKE_AR>" _ar_rule "${_ar_rule}")
+        set(CMAKE_C_CREATE_STATIC_LIBRARY "${_ar_rule}" PARENT_SCOPE)
+    endif()
+
+    set(_dll_rule "${CMAKE_C_CREATE_SHARED_LIBRARY}")
+    if(_dll_rule AND NOT _dll_rule MATCHES "crf_wine_retry\\.sh")
+        string(REPLACE "<CMAKE_COMMAND> -E vs_link_dll" "/bin/sh \"${_retry_sh}\" <TARGET> <CMAKE_COMMAND> -E vs_link_dll" _dll_rule "${_dll_rule}")
+        set(CMAKE_C_CREATE_SHARED_LIBRARY "${_dll_rule}" PARENT_SCOPE)
+    endif()
+
+    set(_exe_rule "${CMAKE_C_LINK_EXECUTABLE}")
+    if(_exe_rule AND NOT _exe_rule MATCHES "crf_wine_retry\\.sh")
+        string(REPLACE "<CMAKE_COMMAND> -E vs_link_exe" "/bin/sh \"${_retry_sh}\" <TARGET> <CMAKE_COMMAND> -E vs_link_exe" _exe_rule "${_exe_rule}")
+        set(CMAKE_C_LINK_EXECUTABLE "${_exe_rule}" PARENT_SCOPE)
+    endif()
 
     foreach(_var_true IN ITEMS
         CMAKE_C_ABI_COMPILED CMAKE_CXX_ABI_COMPILED

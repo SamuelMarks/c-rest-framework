@@ -3,7 +3,6 @@
 #define C_REST_MEM_INTERNAL 1
 #include "c_rest_error.h"
 #include "greatest.h"
-#include "greatest_clean.h"
 #include <string.h>
 
 #undef C_REST_EXPORT
@@ -36,6 +35,13 @@ static void *fail_realloc_mock(void *ptr, size_t size) {
 static char *dummy_fail_strdup(const char *str) {
   (void)str;
   return NULL;
+}
+
+static int g_custom_free_calls = 0;
+
+static void custom_free_spy(void *ptr) {
+  g_custom_free_calls++;
+  free(ptr);
 }
 
 static char *dummy_success_strdup(const char *str) {
@@ -134,8 +140,7 @@ static c_rest_error_t mock_c_rest_cond_wait(c_rest_cond_t cond, c_rest_mutex_t m
 
 /* clang-format on */
 
-static void reset_mocks(void *data) {
-  (void)data;
+SETUP_CB(reset_mocks) {
   g_mock_mutex_unlock_fail = 0;
   g_mock_mutex_lock_fail = 0;
   g_mock_mutex_destroy_fail = 0;
@@ -224,9 +229,15 @@ TEST test_mem_error_branches(void) {
     {
       void *def_p = test_c_rest_default_malloc(8);
       void *def_c = test_c_rest_default_calloc(1, 8);
+      void *hook_p = test_c_rest_default_malloc(8);
       def_p = test_c_rest_default_realloc(def_p, 16);
       test_c_rest_internal_free(def_p);
-      test_c_rest_internal_free(def_c);
+      test_c_rest_default_free(def_c);
+      g_custom_free_calls = 0;
+      g_crf_free_hook = custom_free_spy;
+      test_c_rest_internal_free(hook_p);
+      g_crf_free_hook = NULL;
+      ASSERT_EQ(1, g_custom_free_calls);
     }
   }
 

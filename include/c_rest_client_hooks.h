@@ -18,20 +18,21 @@ extern "C" {
 /** @brief Hooks for HTTP client. */
 struct c_rest_client_hooks {
   /** @brief Init hook */
-  int (*init)(struct HttpClient *client);
+  c_rest_error_t (*init)(struct HttpClient *client);
   /** @brief Request hook */
-  int (*request)(struct HttpTransportContext *ctx, const char *url,
-                 const char *method, const struct HttpHeader *headers,
-                 size_t header_count, const char *body, size_t body_len,
-                 struct HttpResponse *out_response);
+  c_rest_error_t (*request)(struct HttpTransportContext *ctx, const char *url,
+                            const char *method,
+                            const struct HttpHeader *headers,
+                            size_t header_count, const char *body,
+                            size_t body_len, struct HttpResponse *out_response);
   /** @brief Async request hook */
-  int (*request_async)(struct HttpTransportContext *ctx, const char *url,
-                       const char *method, const struct HttpHeader *headers,
-                       size_t header_count, const char *body, size_t body_len,
-                       void (*callback)(struct HttpResponse *res, void *data),
-                       void *user_data);
+  c_rest_error_t (*request_async)(
+      struct HttpTransportContext *ctx, const char *url, const char *method,
+      const struct HttpHeader *headers, size_t header_count, const char *body,
+      size_t body_len, void (*callback)(struct HttpResponse *res, void *data),
+      void *user_data);
   /** @brief Destroy hook */
-  int (*destroy)(struct HttpTransportContext *ctx);
+  c_rest_error_t (*destroy)(struct HttpTransportContext *ctx);
 };
 
 /** @brief Set HTTP client hooks.

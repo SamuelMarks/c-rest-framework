@@ -1,7 +1,6 @@
 /* clang-format off */
 #include "c_rest_error.h"
 #include "greatest.h"
-#include "greatest_clean.h"
 #include <string.h>
 
 #undef C_REST_EXPORT
@@ -79,8 +78,7 @@ static void *mock_internal_malloc(size_t size) {
 
 /* clang-format on */
 
-static void reset_mocks(void *data) {
-  (void)data;
+SETUP_CB(reset_mocks) {
   g_mock_base64_countdown = -1;
   g_mock_base64_dec_countdown = -1;
   g_mock_malloc_fail = 0;
@@ -114,7 +112,7 @@ TEST test_crypto_error_branches(void) {
   g_mock_base64_countdown = 3; /* fourth call */
   ASSERT_EQ(C_REST_ERROR_GENERIC,
             c_rest_hash_password("pwd", C_REST_HASH_ALG_PBKDF2_SHA256, &hash));
-  reset_mocks(NULL);
+  ASSERT_OK(reset_mocks(NULL));
 
   /* test malloc failures in hash_password */
   g_mock_malloc_fail_size = 26;
@@ -128,7 +126,7 @@ TEST test_crypto_error_branches(void) {
   g_mock_malloc_fail_size = 110;
   ASSERT_EQ(C_REST_ERROR_OOM,
             c_rest_hash_password("pwd", C_REST_HASH_ALG_PBKDF2_SHA256, &hash));
-  reset_mocks(NULL);
+  ASSERT_OK(reset_mocks(NULL));
 
   /* JWT Sign base64url encode failures */
   g_mock_base64_countdown = 0;
@@ -156,7 +154,7 @@ TEST test_crypto_error_branches(void) {
             c_rest_jwt_sign_hs256("{}", (const unsigned char *)"key", 3, &jwt));
 
   /* Verify decode failure */
-  reset_mocks(NULL);
+  ASSERT_OK(reset_mocks(NULL));
   {
     unsigned char dbuf[10];
     size_t dlen = 10;
@@ -168,19 +166,19 @@ TEST test_crypto_error_branches(void) {
   ASSERT_EQ(
       C_REST_ERROR_GENERIC,
       c_rest_jwt_verify_hs256(jwt, (const unsigned char *)"key", 3, &payload));
-  reset_mocks(NULL);
+  ASSERT_OK(reset_mocks(NULL));
   g_mock_base64_dec_countdown = 0;
   ASSERT_EQ(
       C_REST_ERROR_GENERIC,
       c_rest_jwt_verify_hs256(jwt, (const unsigned char *)"key", 3, &payload));
 
   /* Verify encode failure (it encodes the expected sig) */
-  reset_mocks(NULL);
+  ASSERT_OK(reset_mocks(NULL));
   g_mock_base64_countdown = 0;
   ASSERT_EQ(
       C_REST_ERROR_GENERIC,
       c_rest_jwt_verify_hs256(jwt, (const unsigned char *)"key", 3, &payload));
-  reset_mocks(NULL);
+  ASSERT_OK(reset_mocks(NULL));
   g_mock_base64_countdown = 1;
   ASSERT_EQ(
       C_REST_ERROR_GENERIC,
@@ -188,7 +186,7 @@ TEST test_crypto_error_branches(void) {
 
   /* Cleanup */
   C_REST_FREE(jwt);
-  reset_mocks(NULL);
+  ASSERT_OK(reset_mocks(NULL));
 
   /* Password hash and verify tests */
   ASSERT_EQ(C_REST_OK,
@@ -209,27 +207,27 @@ TEST test_crypto_error_branches(void) {
   /* First base64_decode failure on salt */
   g_mock_base64_dec_countdown = 0;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_verify_password("pwd", hash));
-  reset_mocks(NULL);
+  ASSERT_OK(reset_mocks(NULL));
 
   /* Malloc failure on salt */
   g_mock_malloc_fail = 1;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_verify_password("pwd", hash));
-  reset_mocks(NULL);
+  ASSERT_OK(reset_mocks(NULL));
 
   /* Second base64_decode failure on salt */
   g_mock_base64_dec_countdown = 1;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_verify_password("pwd", hash));
-  reset_mocks(NULL);
+  ASSERT_OK(reset_mocks(NULL));
 
   /* Third base64_decode failure on hash */
   g_mock_base64_dec_countdown = 2;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_verify_password("pwd", hash));
-  reset_mocks(NULL);
+  ASSERT_OK(reset_mocks(NULL));
 
   /* Fourth base64_decode failure on hash */
   g_mock_base64_dec_countdown = 3;
   ASSERT_EQ(C_REST_ERROR_GENERIC, c_rest_verify_password("pwd", hash));
-  reset_mocks(NULL);
+  ASSERT_OK(reset_mocks(NULL));
 
   /* Wrong expected_hash_len */
   ASSERT_EQ(C_REST_ERROR_GENERIC,
@@ -258,7 +256,7 @@ TEST test_crypto_error_branches(void) {
     g_mock_base64_countdown = 1;
     ASSERT_EQ(C_REST_ERROR_GENERIC,
               c_rest_random_string_generate(16, &rand_str));
-    reset_mocks(NULL);
+    ASSERT_OK(reset_mocks(NULL));
   }
 
   /* test c_rest_hmac_sha256 failures */

@@ -1891,7 +1891,7 @@ SUITE(examples_suite) {
 #ifndef C_REST_NO_THREADS
   RUN_TEST(test_app_threaded);
 #else
-  (void)test_app_threaded;
+  IGNORE_TEST(test_app_threaded);
 #endif
 #if !defined(__EMSCRIPTEN__) && !defined(CDD_DOS)
   RUN_TEST(test_app_multi_process);
@@ -1906,7 +1906,7 @@ SUITE(examples_suite) {
   RUN_TEST(test_app_hot_reload);
 #elif defined(C_REST_ENABLE_HOT_RELOADING_AUTO_RESTART) &&                     \
     !defined(__EMSCRIPTEN__) && !defined(CDD_DOS)
-  (void)test_app_hot_reload;
+  IGNORE_TEST(test_app_hot_reload);
 #endif
   RUN_TEST(test_app_server_sent_events_sse);
   RUN_TEST(test_app_websockets);

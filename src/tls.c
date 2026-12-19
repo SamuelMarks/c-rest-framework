@@ -230,7 +230,7 @@ c_rest_error_t c_rest_tls_load_key(struct c_rest_tls_context *ctx,
 #elif defined(C_REST_USE_MBEDTLS)
   if (!ctx || !key_path)
     return C_REST_ERROR_GENERIC;
-#if MBEDTLS_VERSION_MAJOR >= 3
+#if defined(MBEDTLS_VERSION_MAJOR) && MBEDTLS_VERSION_MAJOR >= 3
   if (mbedtls_pk_parse_keyfile(&ctx->pkey, key_path, NULL,
                                mbedtls_ctr_drbg_random, &ctx->ctr_drbg) != 0)
     return C_REST_ERROR_GENERIC;

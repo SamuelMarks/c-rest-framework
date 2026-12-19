@@ -41,6 +41,7 @@ if(NOT TARGET c-orm)
         LOCAL_DIR "c-orm"
         MARKER "CMakeLists.txt"
         GIT_REPO "https://github.com/SamuelMarks/c-orm.git"
+        GIT_TAG "master"
     )
 endif()
 

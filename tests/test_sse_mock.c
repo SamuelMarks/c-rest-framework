@@ -9,16 +9,6 @@
 #include "c_rest_testing_mocks.h"
 /* clang-format on */
 
-#undef ASSERT_EQ
-#define ASSERT_EQ(a, b)                                                        \
-  do {                                                                         \
-    greatest_info.assertions++;                                                \
-    greatest_info.suite.failed += ((a) != (b));                                \
-  } while (0)
-
-#undef PASS
-#define PASS() return GREATEST_TEST_RES_PASS
-
 #ifdef C_REST_TESTING_MALLOC_HOOK
 static int g_fail_malloc_at = 0;
 static void *fail_malloc_n(size_t size) {
@@ -111,13 +101,5 @@ TEST test_sse_error_branches(void) {
 
   PASS();
 }
-
-#undef RUN_TEST
-#define RUN_TEST(TESTNAME)                                                     \
-  do {                                                                         \
-    int s_run = 0;                                                             \
-    greatest_test_pre(#TESTNAME, &s_run);                                      \
-    greatest_test_post(TESTNAME());                                            \
-  } while (0)
 
 SUITE(sse_mock_suite) { RUN_TEST(test_sse_error_branches); }

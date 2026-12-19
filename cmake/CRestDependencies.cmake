@@ -330,14 +330,20 @@ function(c_rest_ensure_greatest)
         return()
     endif()
     set(GREATEST_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+    set(GREATEST_INSTALL OFF CACHE BOOL "" FORCE)
     c_rest_fetch_dep(greatest
-        HEADER_ONLY
         LOCAL_DIR "greatest"
-        MARKER "greatest.h"
+        MARKER "CMakeLists.txt"
         GIT_REPO "https://github.com/SamuelMarks/greatest.git"
+        GIT_TAG "master"
     )
+    _c_rest_sanitize_dep_target(greatest)
     add_library(c_rest_greatest INTERFACE)
-    target_include_directories(c_rest_greatest SYSTEM INTERFACE "$<BUILD_INTERFACE:${greatest_SOURCE_DIR}>")
+    if(TARGET greatest::greatest)
+        target_link_libraries(c_rest_greatest INTERFACE greatest::greatest)
+    else()
+        target_include_directories(c_rest_greatest SYSTEM INTERFACE "$<BUILD_INTERFACE:${greatest_SOURCE_DIR}>")
+    endif()
 endfunction()
 
 # Apply selected TLS / cryptography backend to target (data-driven table).
@@ -494,6 +500,7 @@ function(c_rest_apply_parson TARGET_NAME)
             LOCAL_DIR "parson"
             MARKER "CMakeLists.txt"
             GIT_REPO "https://github.com/SamuelMarks/parson.git"
+            GIT_TAG "master"
         )
         if(TARGET parson AND NOT TARGET parson::parson)
             add_library(parson::parson ALIAS parson)
@@ -638,6 +645,7 @@ function(c_rest_apply_ecosystem_deps TARGET_NAME)
             LOCAL_DIR "c-fs"
             MARKER "CMakeLists.txt"
             GIT_REPO "https://github.com/SamuelMarks/c-fs.git"
+            GIT_TAG "master"
         )
     endif()
 
@@ -648,6 +656,7 @@ function(c_rest_apply_ecosystem_deps TARGET_NAME)
                 LOCAL_DIR "c-abstract-http"
                 MARKER "CMakeLists.txt"
                 GIT_REPO "https://github.com/SamuelMarks/c-abstract-http.git"
+                GIT_TAG "master"
             )
         endif()
         if(TARGET c-abstract-http)
@@ -684,6 +693,7 @@ function(c_rest_apply_ecosystem_deps TARGET_NAME)
                 LOCAL_DIR "c-orm"
                 MARKER "CMakeLists.txt"
                 GIT_REPO "https://github.com/SamuelMarks/c-orm.git"
+                GIT_TAG "master"
             )
         endif()
 

@@ -432,7 +432,7 @@ c_rest_error_t c_rest_rand_bytes(unsigned char *buf, size_t len) {
 
 c_rest_error_t c_rest_sha1(const unsigned char *data, size_t len,
                            unsigned char hash[20]) {
-#if MBEDTLS_VERSION_MAJOR >= 3
+#if defined(MBEDTLS_VERSION_MAJOR) && MBEDTLS_VERSION_MAJOR >= 3
   if (mbedtls_sha1(data, len, hash) != 0)
     return C_REST_ERROR_GENERIC;
 #else
@@ -443,7 +443,7 @@ c_rest_error_t c_rest_sha1(const unsigned char *data, size_t len,
 
 c_rest_error_t c_rest_sha256(const unsigned char *data, size_t len,
                              unsigned char hash[32]) {
-#if MBEDTLS_VERSION_MAJOR >= 3
+#if defined(MBEDTLS_VERSION_MAJOR) && MBEDTLS_VERSION_MAJOR >= 3
   if (mbedtls_sha256(data, len, hash, 0) != 0)
     return C_REST_ERROR_GENERIC;
 #else

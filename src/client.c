@@ -86,13 +86,14 @@ static NO_DISCARD c_rest_error_t method_from_str(const char *method_str,
 }
 
 #ifndef C_REST_FRAMEWORK_USE_REAL_CAH
-static int mock_send(struct HttpTransportContext *ctx,
-                     const struct HttpRequest *req, struct HttpResponse **res) {
+static enum c_abstract_http_error mock_send(struct HttpTransportContext *ctx,
+                                            const struct HttpRequest *req,
+                                            struct HttpResponse **res) {
   (void)ctx;
   (void)req;
   if (res)
     *res = NULL;
-  return C_REST_OK;
+  return C_ABSTRACT_HTTP_SUCCESS;
 }
 #endif
 

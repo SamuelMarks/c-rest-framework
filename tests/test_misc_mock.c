@@ -5,7 +5,6 @@
 
 #include "c_rest_error.h"
 #include "greatest.h"
-#include "greatest_clean.h"
 #include <cfs/cfs.h>
 #include <stdio.h>
 #include <string.h>
@@ -164,8 +163,7 @@ static long mock_mw_ftell(FILE *fp) {
 
 /* clang-format on */
 
-static void reset_mocks(void *data) {
-  (void)data;
+SETUP_CB(reset_mocks) {
   g_mock_res_redirect_fail = 0;
   g_mock_res_header_fail = 0;
   g_mock_res_status_fail = 0;

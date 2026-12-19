@@ -68,12 +68,13 @@ static c_rest_error_t test_middleware(struct c_rest_request *req,
   return C_REST_OK;
 }
 
-static int dummy_verify(const char *token, void **out_auth_context) {
+static NO_DISCARD c_rest_error_t dummy_verify(const char *token,
+                                              void **out_auth_context) {
   if (strcmp(token, "valid-token") == 0) {
     *out_auth_context = (void *)(size_t)0xDEADBEEF;
-    return 0;
+    return C_REST_OK;
   }
-  return 1;
+  return C_REST_ERROR_UNAUTHORIZED;
 }
 
 static void *fail_malloc_n(size_t size) {
@@ -150,7 +151,7 @@ TEST test_router_oauth2_middleware(void) {
   char valid_val[] = "Bearer valid-token";
   union {
     void *ptr;
-    int (*fn)(const char *, void **);
+    c_rest_oauth2_verify_fn fn;
   } verify_u;
 
   verify_u.fn = dummy_verify;

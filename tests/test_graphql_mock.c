@@ -1,15 +1,13 @@
 /* clang-format off */
 #include "c_rest_error.h"
 #include "greatest.h"
-#include "greatest_clean.h"
 #include "c_rest_graphql.h"
 #include "c_rest_mem.h"
 #include "c_rest_testing_mocks.h"
 #include <string.h>
 /* clang-format on */
 
-static void reset_mocks(void *data) {
-  (void)data;
+SETUP_CB(reset_mocks) {
 #ifdef C_REST_TESTING_MALLOC_HOOK
   g_mock_graphql_free_countdown = -1;
   g_mock_graphql_ws_countdown = -1;

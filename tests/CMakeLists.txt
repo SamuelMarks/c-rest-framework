@@ -3,6 +3,7 @@ set(_crf_test_srcs
     test_log.c
     test_endian.c
     test_pool.c
+    test_greatest_oom.c
     test_full_multipart_form_streaming.c
     test_examples.c
 )

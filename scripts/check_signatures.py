@@ -54,7 +54,12 @@ def main():
                     ret_type = re.sub(r"\b__fastcall\b", "", ret_type).strip()
                     ret_type = re.sub(r"\b__declspec\([^\)]+\)\b", "", ret_type).strip()
 
-                    valid_rets = ["c_rest_error_t", "enum c_rest_error", "void"]
+                    valid_rets = [
+                        "c_rest_error_t",
+                        "enum c_rest_error",
+                        "enum c_abstract_http_error",
+                        "void",
+                    ]
                     is_valid = False
                     for v in valid_rets:
                         if ret_type.endswith(v):
@@ -63,7 +68,6 @@ def main():
 
                     if not is_valid:
                         if func_name in [
-                            "mock_send",
                             "c_rest_zalloc_impl",
                             "c_rest_brotli_alloc_impl",
                         ]:

@@ -842,6 +842,7 @@ c_rest_error_t c_rest_response_serialize(struct c_rest_response *res,
 
     offset += res->body_len;
   }
+  buf[offset] = '\0';
 
   *out_buf = buf;
   *out_len = offset;
