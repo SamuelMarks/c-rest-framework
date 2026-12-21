@@ -465,10 +465,10 @@ sync_cleanup:
 c_rest_error_t c_rest_client_request_async(
     c_rest_client_context *client, const char *url, const char *method,
     const struct c_rest_client_header *headers, size_t headers_count,
-    const void *body, size_t body_len,
-    void (*callback)(struct c_rest_client_response *res, void *data),
+    const void *body, size_t body_len, c_rest_client_async_cb callback,
     void *user_data) {
   c_rest_error_t res;
+  c_rest_error_t cb_rc = C_REST_OK;
   struct c_rest_client_response *out = NULL;
   if (!client || !client->client.transport || !url || !method)
     return C_REST_ERROR_GENERIC;
@@ -480,13 +480,18 @@ c_rest_error_t c_rest_client_request_async(
 
 async_finish:
   if (callback) {
-    callback(out, user_data);
+    cb_rc = callback(out, user_data);
+    if (cb_rc != C_REST_OK)
+      goto async_cleanup;
   }
+async_cleanup:
   if (out) {
     c_rest_error_t free_rc = c_rest_client_response_free(out);
     if (free_rc != C_REST_OK)
       return free_rc;
   }
+  if (cb_rc != C_REST_OK)
+    return cb_rc;
   return res;
 }
 

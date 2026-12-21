@@ -44,15 +44,6 @@ struct c_rest_hot_reload_ctx {
 #endif
 };
 
-static void sleep_seconds(int seconds) {
-#if defined(_WIN32) || defined(__WIN32__) || defined(__WINDOWS__) ||           \
-    defined(_MSC_VER)
-  Sleep((unsigned long)(seconds * 1000));
-#else
-  sleep((unsigned int)seconds);
-#endif
-}
-
 TEST test_hot_reload_init_destroy(void) {
   c_rest_hot_reload_ctx_t *ctx = NULL;
   int res;
@@ -162,7 +153,7 @@ TEST test_hot_reload_modification(void) {
   ASSERT_EQ(0, called);
 
   /* Backdate last_modified_times so modified file is immediately detected */
-  sleep_seconds(0);
+  ASSERT_EQ(C_REST_OK, c_rest_sleep_ms(0UL));
   ctx->last_modified_times[0] -= 2;
 
 /* Modify file */

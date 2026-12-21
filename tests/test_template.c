@@ -24,14 +24,17 @@ static void *fail_realloc_at_n(void *ptr, size_t size) {
   return realloc(ptr, size);
 }
 
-static void test_fail_realloc_nonfail(void) {
+TEST test_fail_realloc_nonfail(void) {
   void *p = malloc(10);
+  ASSERT_NOT_NULL(p);
   g_tpl_realloc_count = 0;
   g_tpl_realloc_fail_at = 2;
   p = fail_realloc_at_n(p, 20);
+  ASSERT_NOT_NULL(p);
   free(p);
   g_tpl_realloc_fail_at = 0;
   g_tpl_realloc_count = 0;
+  PASS();
 }
 
 static void *fail_malloc_always(size_t size) {
@@ -62,8 +65,6 @@ TEST test_template_cases(void) {
   c_rest_error_t rc;
   struct c_rest_template_context ctx;
   char *result = NULL;
-
-  test_fail_realloc_nonfail();
 
   /* 1. Init & Destroy & Null checks */
   rc = c_rest_template_init(&ctx, "Hello {{name}}");
@@ -372,6 +373,9 @@ TEST test_template_cases(void) {
   PASS();
 }
 
-SUITE(template_suite) { RUN_TEST(test_template_cases); }
+SUITE(template_suite) {
+  RUN_TEST(test_fail_realloc_nonfail);
+  RUN_TEST(test_template_cases);
+}
 
 #endif /* C_REST_ENABLE_SERVER_SIDE_TEMPLATE_ENGINE_HTML_RENDERING */

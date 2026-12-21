@@ -21,7 +21,11 @@ static char *mut_s(const char *s) {
   g_mut_ring_idx++;
   if (len >= sizeof(g_mut_ring[0]))
     len = sizeof(g_mut_ring[0]) - 1;
+#if defined(_MSC_VER)
+  memcpy_s(dst, sizeof(g_mut_ring[0]), s, len);
+#else
   memcpy(dst, s, len);
+#endif
   dst[len] = '\0';
   return dst;
 }

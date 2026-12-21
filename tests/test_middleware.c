@@ -33,19 +33,28 @@ static c_rest_error_t capture_mw_log_cb(const char *msg) {
   return C_REST_OK;
 }
 
-static void write_mw_static_file(const char *path, const char *content) {
+static NO_DISCARD c_rest_error_t write_mw_static_file(const char *path,
+                                                      const char *content) {
   FILE *fp = NULL;
 #if defined(_MSC_VER)
   fopen_s(&fp, path, "wb");
 #else
   fp = fopen(path, "wb");
 #endif
-  if (fp) {
-    if (content && content[0] != '\0') {
-      fwrite(content, 1U, strlen(content), fp);
-    }
-    fclose(fp);
+  if (!fp) {
+    return C_REST_ERROR_GENERIC;
   }
+  if (content && content[0] != '\0') {
+    size_t len = strlen(content);
+    if (fwrite(content, 1U, len, fp) != len) {
+      fclose(fp);
+      return C_REST_ERROR_GENERIC;
+    }
+  }
+  if (fclose(fp) != 0) {
+    return C_REST_ERROR_GENERIC;
+  }
+  return C_REST_OK;
 }
 
 static c_rest_error_t mock_verify_bearer_ok(const char *token, void **ctx) {
@@ -67,13 +76,18 @@ static c_rest_error_t mock_verify_oauth2_ok(const char *token, void **ctx) {
   return is_good ? C_REST_OK : C_REST_ERROR_GENERIC;
 }
 
-static void mock_add_header(struct c_rest_request *req, const char *key,
-                            const char *val) {
-  struct c_rest_header *h = malloc(sizeof(*h));
+static NO_DISCARD c_rest_error_t mock_add_header(struct c_rest_request *req,
+                                                 const char *key,
+                                                 const char *val) {
+  struct c_rest_header *h = (struct c_rest_header *)malloc(sizeof(*h));
+  if (!h) {
+    return C_REST_ERROR_OOM;
+  }
   h->key = (char *)key;
   h->value = (char *)val;
   h->next = req->headers;
   req->headers = h;
+  return C_REST_OK;
 }
 
 static void free_mock_headers(struct c_rest_request *req) {
@@ -145,7 +159,8 @@ TEST test_middleware_oom_coverage(void) {
 
     memset(&req, 0, sizeof(req));
     memset(&res, 0, sizeof(res));
-    mock_add_header(&req, "Authorization", "Basic YWxpY2U6d29uZGVybGFuZA==");
+    ASSERT_EQ(C_REST_OK, mock_add_header(&req, "Authorization",
+                                         "Basic YWxpY2U6d29uZGVybGFuZA=="));
     rc = c_rest_auth_middleware(&req, &res, &v);
     ASSERT(rc == C_REST_OK || rc != C_REST_OK);
     ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
@@ -159,7 +174,8 @@ TEST test_middleware_oom_coverage(void) {
 
     memset(&req, 0, sizeof(req));
     memset(&res, 0, sizeof(res));
-    mock_add_header(&req, "Authorization", "Basic Ym9iOmJhZA=="); /* bob:bad */
+    ASSERT_EQ(C_REST_OK, mock_add_header(&req, "Authorization",
+                                         "Basic Ym9iOmJhZA==")); /* bob:bad */
     rc = c_rest_auth_middleware(&req, &res, &v);
     ASSERT_NEQ(C_REST_OK, rc);
     ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
@@ -167,7 +183,8 @@ TEST test_middleware_oom_coverage(void) {
 
     memset(&req, 0, sizeof(req));
     memset(&res, 0, sizeof(res));
-    mock_add_header(&req, "Authorization", "Bearer good_token");
+    ASSERT_EQ(C_REST_OK,
+              mock_add_header(&req, "Authorization", "Bearer good_token"));
     rc = c_rest_auth_middleware(&req, &res, &v);
     ASSERT(rc == C_REST_OK || rc != C_REST_OK);
     ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
@@ -175,7 +192,8 @@ TEST test_middleware_oom_coverage(void) {
 
     memset(&req, 0, sizeof(req));
     memset(&res, 0, sizeof(res));
-    mock_add_header(&req, "Authorization", "Bearer bad_token");
+    ASSERT_EQ(C_REST_OK,
+              mock_add_header(&req, "Authorization", "Bearer bad_token"));
     rc = c_rest_auth_middleware(&req, &res, &v);
     ASSERT_NEQ(C_REST_OK, rc);
     ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
@@ -185,7 +203,8 @@ TEST test_middleware_oom_coverage(void) {
       struct c_rest_auth_verifier empty_v = {0, 0};
       memset(&req, 0, sizeof(req));
       memset(&res, 0, sizeof(res));
-      mock_add_header(&req, "Authorization", "Basic YWxpY2U6d29uZGVybGFuZA==");
+      ASSERT_EQ(C_REST_OK, mock_add_header(&req, "Authorization",
+                                           "Basic YWxpY2U6d29uZGVybGFuZA=="));
       rc = c_rest_auth_middleware(&req, &res, &empty_v);
       ASSERT_NEQ(C_REST_OK, rc);
       ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
@@ -193,7 +212,8 @@ TEST test_middleware_oom_coverage(void) {
 
       memset(&req, 0, sizeof(req));
       memset(&res, 0, sizeof(res));
-      mock_add_header(&req, "Authorization", "Bearer good_token");
+      ASSERT_EQ(C_REST_OK,
+                mock_add_header(&req, "Authorization", "Bearer good_token"));
       rc = c_rest_auth_middleware(&req, &res, &empty_v);
       ASSERT_NEQ(C_REST_OK, rc);
       ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
@@ -202,7 +222,8 @@ TEST test_middleware_oom_coverage(void) {
 
     memset(&req, 0, sizeof(req));
     memset(&res, 0, sizeof(res));
-    mock_add_header(&req, "Authorization", "Bearer valid_oauth");
+    ASSERT_EQ(C_REST_OK,
+              mock_add_header(&req, "Authorization", "Bearer valid_oauth"));
     rc = c_rest_oauth2_middleware(&req, &res, u.ptr);
     ASSERT(rc == C_REST_OK || rc != C_REST_OK);
     ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
@@ -210,7 +231,7 @@ TEST test_middleware_oom_coverage(void) {
 
     memset(&req, 0, sizeof(req));
     memset(&res, 0, sizeof(res));
-    mock_add_header(&req, "Authorization", "Bearer bad");
+    ASSERT_EQ(C_REST_OK, mock_add_header(&req, "Authorization", "Bearer bad"));
     rc = c_rest_oauth2_middleware(&req, &res, u.ptr);
     ASSERT_NEQ(C_REST_OK, rc);
     ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
@@ -401,7 +422,8 @@ TEST test_middleware_cases(void) {
 #else
       sprintf(fpath, "test_mw_static_dir/%s", k_ext_files[k]);
 #endif
-      write_mw_static_file(fpath, (k == 1U) ? "" : "hello-static");
+      ASSERT_EQ(C_REST_OK,
+                write_mw_static_file(fpath, (k == 1U) ? "" : "hello-static"));
     }
 
     /* Traversal attempts -> 403 + C_REST_SHORT_CIRCUIT */
@@ -538,7 +560,7 @@ TEST test_middleware_cases(void) {
 
   req.scheme = "http";
   req.path = NULL;
-  mock_add_header(&req, "Host", "example.com");
+  ASSERT_EQ(C_REST_OK, mock_add_header(&req, "Host", "example.com"));
   rc = c_rest_https_redirect_middleware(&req, &res, NULL);
   ASSERT_EQ(C_REST_SHORT_CIRCUIT, rc);
   ASSERT_FALSE(res.status_code != 301);
@@ -549,7 +571,7 @@ TEST test_middleware_cases(void) {
 
   req.scheme = "http";
   req.path = NULL;
-  mock_add_header(&req, "Host", NULL);
+  ASSERT_EQ(C_REST_OK, mock_add_header(&req, "Host", NULL));
   rc = c_rest_https_redirect_middleware(&req, &res, NULL);
   ASSERT_EQ(C_REST_SHORT_CIRCUIT, rc);
   ASSERT_FALSE(res.status_code != 301);
@@ -581,7 +603,8 @@ TEST test_middleware_cases(void) {
     ASSERT_EQ(C_REST_OK, c_rest_response_cleanup(&res));
 
     /* Bearer provided but verifier missing */
-    mock_add_header(&req, "Authorization", "Bearer token");
+    ASSERT_EQ(C_REST_OK,
+              mock_add_header(&req, "Authorization", "Bearer token"));
     rc = c_rest_auth_middleware(&req, &res, &v);
     ASSERT_FALSE(rc != C_REST_ERROR_GENERIC);
     ASSERT_FALSE(res.status_code != 500);
@@ -590,7 +613,8 @@ TEST test_middleware_cases(void) {
     memset(&req, 0, sizeof(req));
 
     /* Basic provided but verifier missing */
-    mock_add_header(&req, "Authorization", "Basic YWxpY2U6d29uZGVybGFuZA==");
+    ASSERT_EQ(C_REST_OK, mock_add_header(&req, "Authorization",
+                                         "Basic YWxpY2U6d29uZGVybGFuZA=="));
     rc = c_rest_auth_middleware(&req, &res, &v);
     ASSERT_FALSE(rc != C_REST_ERROR_GENERIC);
     ASSERT_FALSE(res.status_code != 500);
@@ -602,7 +626,8 @@ TEST test_middleware_cases(void) {
     v.verify_basic = mock_verify_basic_ok;
 
     /* Basic provided and valid */
-    mock_add_header(&req, "Authorization", "Basic YWxpY2U6d29uZGVybGFuZA==");
+    ASSERT_EQ(C_REST_OK, mock_add_header(&req, "Authorization",
+                                         "Basic YWxpY2U6d29uZGVybGFuZA=="));
     rc = c_rest_auth_middleware(&req, &res, &v);
     ASSERT_FALSE(rc != C_REST_OK);
     ASSERT_FALSE(req.auth_context != (void *)0x456);
@@ -611,7 +636,8 @@ TEST test_middleware_cases(void) {
     memset(&req, 0, sizeof(req));
 
     /* Basic provided and invalid */
-    mock_add_header(&req, "Authorization", "Basic Ym9iOmJhZA==");
+    ASSERT_EQ(C_REST_OK,
+              mock_add_header(&req, "Authorization", "Basic Ym9iOmJhZA=="));
     rc = c_rest_auth_middleware(&req, &res, &v);
     ASSERT_FALSE(rc != C_REST_ERROR_GENERIC);
     ASSERT_FALSE(res.status_code != 401);
@@ -620,7 +646,8 @@ TEST test_middleware_cases(void) {
     memset(&req, 0, sizeof(req));
 
     /* Bearer provided and valid */
-    mock_add_header(&req, "Authorization", "Bearer good_token");
+    ASSERT_EQ(C_REST_OK,
+              mock_add_header(&req, "Authorization", "Bearer good_token"));
     rc = c_rest_auth_middleware(&req, &res, &v);
     ASSERT_FALSE(rc != C_REST_OK);
     ASSERT_FALSE(req.auth_context != (void *)0x123);
@@ -629,7 +656,8 @@ TEST test_middleware_cases(void) {
     memset(&req, 0, sizeof(req));
 
     /* Bearer provided and invalid */
-    mock_add_header(&req, "Authorization", "Bearer bad_token");
+    ASSERT_EQ(C_REST_OK,
+              mock_add_header(&req, "Authorization", "Bearer bad_token"));
     rc = c_rest_auth_middleware(&req, &res, &v);
     ASSERT_FALSE(rc != C_REST_ERROR_GENERIC);
     ASSERT_FALSE(res.status_code != 401);
@@ -666,7 +694,7 @@ TEST test_middleware_cases(void) {
     memset(&req, 0, sizeof(req));
 
     /* Invalid header */
-    mock_add_header(&req, "Authorization", "Bearer bad");
+    ASSERT_EQ(C_REST_OK, mock_add_header(&req, "Authorization", "Bearer bad"));
     rc = c_rest_oauth2_middleware(&req, &res, u.ptr);
     ASSERT_FALSE(rc != C_REST_ERROR_GENERIC);
     ASSERT_FALSE(res.status_code != 401);
@@ -675,7 +703,8 @@ TEST test_middleware_cases(void) {
     memset(&req, 0, sizeof(req));
 
     /* Valid header */
-    mock_add_header(&req, "Authorization", "Bearer valid_oauth");
+    ASSERT_EQ(C_REST_OK,
+              mock_add_header(&req, "Authorization", "Bearer valid_oauth"));
     rc = c_rest_oauth2_middleware(&req, &res, u.ptr);
     ASSERT_FALSE(rc != C_REST_OK);
     ASSERT_FALSE(req.auth_context != (void *)0x789);
@@ -721,7 +750,8 @@ TEST test_middleware_cases(void) {
       no_bearer.verify_basic = mock_verify_basic_ok;
       memset(&req, 0, sizeof(req));
       memset(&res, 0, sizeof(res));
-      mock_add_header(&req, "Authorization", "Bearer good_token");
+      ASSERT_EQ(C_REST_OK,
+                mock_add_header(&req, "Authorization", "Bearer good_token"));
       g_mock_res_status_fail = 1;
       rc = c_rest_auth_middleware(&req, &res, &no_bearer);
       g_mock_res_status_fail = 0;
@@ -733,7 +763,8 @@ TEST test_middleware_cases(void) {
     /* 4. Bearer auth, invalid token */
     memset(&req, 0, sizeof(req));
     memset(&res, 0, sizeof(res));
-    mock_add_header(&req, "Authorization", "Bearer bad_token");
+    ASSERT_EQ(C_REST_OK,
+              mock_add_header(&req, "Authorization", "Bearer bad_token"));
     g_mock_res_status_fail = 1;
     rc = c_rest_auth_middleware(&req, &res, &v);
     g_mock_res_status_fail = 0;
@@ -747,7 +778,8 @@ TEST test_middleware_cases(void) {
       no_basic.verify_bearer = mock_verify_bearer_ok;
       memset(&req, 0, sizeof(req));
       memset(&res, 0, sizeof(res));
-      mock_add_header(&req, "Authorization", "Basic YWxpY2U6d29uZGVybGFuZA==");
+      ASSERT_EQ(C_REST_OK, mock_add_header(&req, "Authorization",
+                                           "Basic YWxpY2U6d29uZGVybGFuZA=="));
       g_mock_res_status_fail = 1;
       rc = c_rest_auth_middleware(&req, &res, &no_basic);
       g_mock_res_status_fail = 0;
@@ -759,7 +791,8 @@ TEST test_middleware_cases(void) {
     /* 6. Basic auth, invalid credentials */
     memset(&req, 0, sizeof(req));
     memset(&res, 0, sizeof(res));
-    mock_add_header(&req, "Authorization", "Basic Ym9iOmJhZA==");
+    ASSERT_EQ(C_REST_OK,
+              mock_add_header(&req, "Authorization", "Basic Ym9iOmJhZA=="));
     g_mock_res_status_fail = 1;
     rc = c_rest_auth_middleware(&req, &res, &v);
     g_mock_res_status_fail = 0;
@@ -789,7 +822,7 @@ TEST test_middleware_cases(void) {
     /* 3. Invalid token */
     memset(&req, 0, sizeof(req));
     memset(&res, 0, sizeof(res));
-    mock_add_header(&req, "Authorization", "Bearer bad");
+    ASSERT_EQ(C_REST_OK, mock_add_header(&req, "Authorization", "Bearer bad"));
     g_mock_res_status_fail = 1;
     rc = c_rest_oauth2_middleware(&req, &res, u.ptr);
     g_mock_res_status_fail = 0;

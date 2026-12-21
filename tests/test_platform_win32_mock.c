@@ -21,6 +21,7 @@
 #define c_rest_process_create win32_c_rest_process_create
 #define c_rest_process_wait win32_c_rest_process_wait
 #define c_rest_timer_get_ms win32_c_rest_timer_get_ms
+#define c_rest_sleep_ms win32_c_rest_sleep_ms
 #define c_rest_random_get win32_c_rest_random_get
 #define c_rest_get_last_error win32_c_rest_get_last_error
 
@@ -205,6 +206,8 @@ int GetExitCodeProcess(HANDLE hProcess, DWORD *lpExitCode) {
 }
 
 DWORD GetTickCount(void) { return 1234567UL; }
+
+void Sleep(DWORD dwMilliseconds) { g_mock_win32_dummy += (int)dwMilliseconds; }
 
 DWORD GetLastError(void) { return 42UL; }
 
@@ -493,6 +496,7 @@ TEST test_win32_cond_ops(void) {
   /* Set waiters_count > 0 to cover have_waiters > 0 branch */
   {
     struct cond_impl *ci = (struct cond_impl *)cond;
+    ASSERT_NOT_NULL(ci);
     ci->waiters_count = 2;
     rc = win32_c_rest_cond_signal(cond);
     ASSERT_EQ(C_REST_OK, rc);
@@ -611,6 +615,9 @@ TEST test_win32_process_and_misc(void) {
   rc = win32_c_rest_timer_get_ms(&ms);
   ASSERT_EQ(C_REST_OK, rc);
   ASSERT_EQ(1234567UL, ms);
+
+  rc = win32_c_rest_sleep_ms(10UL);
+  ASSERT_EQ(C_REST_OK, rc);
 
   rc = win32_c_rest_random_get(NULL, sizeof(rnd));
   ASSERT_EQ(C_REST_ERROR_GENERIC, rc);

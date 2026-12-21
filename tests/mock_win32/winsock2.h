@@ -156,6 +156,8 @@ typedef struct _PROCESS_INFORMATION {
 #define GetExitCodeProcess mock_w32_GetExitCodeProcess
 #undef GetTickCount
 #define GetTickCount mock_w32_GetTickCount
+#undef Sleep
+#define Sleep mock_w32_Sleep
 #undef GetLastError
 #define GetLastError mock_w32_GetLastError
 
@@ -197,6 +199,7 @@ int CreateProcessA(const char *lpApplicationName, char *lpCommandLine,
                    PROCESS_INFORMATION *lpProcessInformation);
 int GetExitCodeProcess(HANDLE hProcess, DWORD *lpExitCode);
 DWORD GetTickCount(void);
+void Sleep(DWORD dwMilliseconds);
 DWORD GetLastError(void);
 
 #ifdef __cplusplus

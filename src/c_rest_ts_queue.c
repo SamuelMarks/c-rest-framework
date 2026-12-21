@@ -196,7 +196,7 @@ c_rest_error_t c_rest_ts_queue_close(c_rest_ts_queue *queue) {
 }
 
 c_rest_error_t c_rest_ts_queue_destroy(c_rest_ts_queue *queue,
-                                       void (*free_data)(void *)) {
+                                       c_rest_ts_queue_free_fn free_data) {
   c_rest_ts_queue_node *node;
   c_rest_ts_queue_node *next;
   c_rest_error_t err_rc = C_REST_OK;
@@ -218,8 +218,13 @@ tsq_drain:
   while (node) {
     next = node->next;
     if (free_data) {
-      free_data(node->data);
+      rc = free_data(node->data);
+      if (rc != C_REST_OK) {
+        err_rc = rc;
+        goto tsq_free_node;
+      }
     }
+  tsq_free_node:
     C_REST_FREE((void *)(node));
     node = next;
   }

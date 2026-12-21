@@ -34,12 +34,8 @@ def is_test_function(name: str) -> bool:
     if not name:
         return False
     return (
-        name in ("main", "Sleep", "thread_wrapper", "sig_handler")
-        or name == "openapi_type_to_c_orm_type"
-        or name == "openapi_type_to_c_type"
+        name in ("main", "thread_wrapper", "sig_handler")
         or name.endswith("_impl")
-        or name == "c_orm_ast_clone_node"
-        or name == "c_orm_escape_literal"
         or name.lower().startswith("test_")
         or name.startswith("TEST")
     )
@@ -434,26 +430,6 @@ def check_file(
                 if canon_type.kind == TypeKind.VOID and is_memory_management_function(
                     cursor.spelling
                 ):
-                    continue
-                if is_type_mapper(cursor.spelling):
-                    continue
-                if is_finder(cursor.spelling):
-                    continue
-                if is_evaluator(cursor.spelling):
-                    continue
-                if is_string_modifier(cursor.spelling):
-                    continue
-                if cursor.spelling.startswith("write_"):
-                    continue
-                if is_logger(cursor.spelling):
-                    continue
-                if is_strdup(cursor.spelling):
-                    continue
-                if is_predicate(cursor.spelling):
-                    continue
-                if is_string_pooler(cursor.spelling):
-                    continue
-                if is_type_infer(cursor.spelling):
                     continue
 
                 # Check for exception: test functions

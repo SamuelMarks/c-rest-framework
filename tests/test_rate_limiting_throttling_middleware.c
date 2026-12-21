@@ -2,32 +2,13 @@
 /* clang-format off */
 #include "c_rest_error.h"
 #include "c_rest_mem.h"
+#include "c_rest_platform.h"
 #include "test_protos.h"
 #include "c_rest_rate_limit.h"
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
-#ifdef _WIN32
-__declspec(dllimport) void __stdcall Sleep(unsigned long dwMilliseconds);
-#else
-#include <sys/select.h>
-#include <sys/time.h>
-#include <unistd.h>
-#endif
 /* clang-format on */
-
-static void sleep_ms(int ms) {
-#ifdef _WIN32
-  Sleep((unsigned long)ms);
-#else
-  {
-    struct timeval tv;
-    tv.tv_sec = ms / 1000;
-    tv.tv_usec = (ms % 1000) * 1000;
-    select(0, NULL, NULL, NULL, &tv);
-  }
-#endif
-}
 
 #define CHECK_EQ(expected, actual) ASSERT_EQ(expected, actual)
 
@@ -76,7 +57,7 @@ TEST test_rate_limiter_allow_deny(void) {
   {
     time_t start = time(NULL);
     while (time(NULL) - start < 1) {
-      sleep_ms(100);
+      CHECK_EQ(C_REST_OK, c_rest_sleep_ms(100UL));
     }
   }
 
@@ -94,7 +75,7 @@ TEST test_rate_limiter_allow_deny(void) {
   {
     time_t start = time(NULL);
     while (time(NULL) - start < 3) {
-      sleep_ms(100);
+      CHECK_EQ(C_REST_OK, c_rest_sleep_ms(100UL));
     }
   }
 

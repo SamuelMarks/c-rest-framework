@@ -29,6 +29,8 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <sys/select.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <time.h>
 #endif
@@ -643,6 +645,19 @@ c_rest_error_t c_rest_timer_get_ms(unsigned long *out_ms) {
   return C_REST_OK;
 #else
   return C_REST_ERROR_GENERIC;
+#endif
+}
+
+c_rest_error_t c_rest_sleep_ms(unsigned long ms) {
+#if defined(__unix__) || defined(__APPLE__) || defined(__EMSCRIPTEN__)
+  struct timeval tv;
+  tv.tv_sec = (long)(ms / 1000UL);
+  tv.tv_usec = (long)((ms % 1000UL) * 1000UL);
+  select(0, NULL, NULL, NULL, &tv);
+  return C_REST_OK;
+#else
+  (void)ms;
+  return C_REST_ERROR_NOT_SUPPORTED;
 #endif
 }
 

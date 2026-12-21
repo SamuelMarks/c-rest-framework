@@ -18,14 +18,6 @@
 #else
 #include "c_rest_router.h"
 #endif
-
-#if defined(_WIN32) || defined(__WIN32__) || defined(__WINDOWS__) || defined(_MSC_VER)
-#if !defined(_SYNCHAPI_H_) && !defined(_INC_SYNCHAPI)
-__declspec(dllimport) void __stdcall Sleep(unsigned long dwMilliseconds);
-#endif
-#else
-#include <unistd.h>
-#endif
 /* clang-format on */
 
 typedef enum c_rest_hot_reload_state {
@@ -136,9 +128,6 @@ static NO_DISCARD c_rest_error_t get_file_mtime(c_rest_hot_reload_ctx_t *ctx,
   cfs_path_destroy(&p);
   return C_REST_OK;
 }
-
-/* static c_rest_error_t sleep_seconds(c_rest_hot_reload_ctx_t *ctx, int
- * seconds) { (void)ctx; (void)seconds; return C_REST_OK; } */
 
 static NO_DISCARD c_rest_error_t watcher_thread_func(void *arg) {
   c_rest_hot_reload_ctx_t *ctx = (c_rest_hot_reload_ctx_t *)arg;

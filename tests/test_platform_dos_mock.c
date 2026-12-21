@@ -19,6 +19,7 @@
 #define c_rest_process_create dos_c_rest_process_create
 #define c_rest_process_wait dos_c_rest_process_wait
 #define c_rest_timer_get_ms dos_c_rest_timer_get_ms
+#define c_rest_sleep_ms dos_c_rest_sleep_ms
 #define c_rest_random_get dos_c_rest_random_get
 #define c_rest_get_last_error dos_c_rest_get_last_error
 #define c_rest_socket_recv dos_c_rest_socket_recv
@@ -34,9 +35,8 @@
 #include "c_rest_platform.h"
 #include <stdlib.h>
 #include <string.h>
-/* clang-format on */
-
 #include "../src/platform_dos.c"
+/* clang-format on */
 
 TEST test_dos_platform_lifecycle(void) {
   ASSERT_EQ(C_REST_OK, dos_c_rest_platform_init());
@@ -133,6 +133,7 @@ TEST test_dos_process_and_misc(void) {
 
   ASSERT_EQ(C_REST_ERROR_INVALID_ARG, dos_c_rest_timer_get_ms(NULL));
   ASSERT_EQ(C_REST_OK, dos_c_rest_timer_get_ms(&ms));
+  ASSERT_EQ(C_REST_OK, dos_c_rest_sleep_ms(10UL));
 
   ASSERT_EQ(C_REST_ERROR_INVALID_ARG, dos_c_rest_random_get(NULL, 16));
   ASSERT_EQ(C_REST_ERROR_INVALID_ARG, dos_c_rest_random_get(rand_buf, 0));

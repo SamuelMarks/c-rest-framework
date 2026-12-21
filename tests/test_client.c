@@ -20,10 +20,20 @@ static int g_client_fail_calloc_at = 0;
 
 static int async_called = 0;
 
-static void async_callback(struct c_rest_client_response *res, void *data) {
+static c_rest_error_t async_callback(struct c_rest_client_response *res,
+                                     void *data) {
   (void)res;
   (void)data;
   async_called = 1;
+  return C_REST_OK;
+}
+
+static c_rest_error_t async_fail_callback(struct c_rest_client_response *res,
+                                          void *data) {
+  (void)res;
+  (void)data;
+  async_called = 1;
+  return C_REST_ERROR_GENERIC;
 }
 
 static c_rest_error_t proxy_mock_server_thread(void *arg) {
@@ -553,9 +563,12 @@ TEST test_client_oom_and_edge_branches(void) {
       c->client.transport = tmp;
     }
 
-    /* Async NULL callback */
+    /* Async NULL callback and failing callback percolation */
     ASSERT_EQ(C_REST_OK, c_rest_client_request_async(c, "http://a", "GET", NULL,
                                                      0, NULL, 0, NULL, NULL));
+    ASSERT_EQ(C_REST_ERROR_GENERIC,
+              c_rest_client_request_async(c, "http://a", "GET", NULL, 0, NULL,
+                                          0, async_fail_callback, NULL));
 
     for (i = 1; i <= 20; i++) {
       g_client_fail_calloc_at = -1;

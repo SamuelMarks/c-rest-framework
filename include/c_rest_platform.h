@@ -241,6 +241,11 @@ c_rest_process_wait(c_rest_process_t proc, int *out_exit_code);
  * @return 0 on success. */
 NO_DISCARD C_REST_EXPORT extern c_rest_error_t
 c_rest_timer_get_ms(unsigned long *out_ms);
+/** @brief Sleep for the specified duration in milliseconds.
+ * @param ms Duration in milliseconds.
+ * @return 0 on success. */
+NO_DISCARD C_REST_EXPORT extern c_rest_error_t
+c_rest_sleep_ms(unsigned long ms);
 /** @brief Get random bytes.
  * @param buffer Output buffer.
  * @param size Buffer size.

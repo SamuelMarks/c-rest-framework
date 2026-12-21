@@ -24,16 +24,10 @@
 #if !defined(__EMSCRIPTEN__) && !defined(C_REST_NO_THREADS)
 static c_rest_error_t cond_thread_func(void *arg) {
   c_rest_cond_t cond = (c_rest_cond_t)arg;
-#if defined(_WIN32)
-  Sleep(10);
-#elif defined(__unix__) || defined(__APPLE__)
-  {
-    struct timeval tv;
-    tv.tv_sec = 0;
-    tv.tv_usec = 10000;
-    select(0, NULL, NULL, NULL, &tv);
+  c_rest_error_t rc = c_rest_sleep_ms(10UL);
+  if (rc != C_REST_OK) {
+    return rc;
   }
-#endif
   return c_rest_cond_signal(cond);
 }
 #endif
@@ -444,9 +438,13 @@ TEST test_platform_cases(void) {
                  C_REST_OK);
   }
 
-  /* Timer */
+  /* Timer & Sleep */
   ASSERT_FALSE(c_rest_timer_get_ms(NULL) == C_REST_OK);
   rc = c_rest_timer_get_ms(&ms);
+  ASSERT_FALSE(rc != C_REST_OK);
+  rc = c_rest_sleep_ms(0UL);
+  ASSERT_FALSE(rc != C_REST_OK);
+  rc = c_rest_sleep_ms(1UL);
   ASSERT_FALSE(rc != C_REST_OK);
 
   /* Random */

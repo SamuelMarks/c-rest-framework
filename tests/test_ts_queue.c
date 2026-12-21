@@ -14,9 +14,16 @@
 /* clang-format on */
 
 static int dummy_free_count = 0;
-static void dummy_free(void *ptr) {
+static c_rest_error_t dummy_free(void *ptr) {
   (void)ptr;
   dummy_free_count++;
+  return C_REST_OK;
+}
+
+static c_rest_error_t failing_free(void *ptr) {
+  (void)ptr;
+  dummy_free_count++;
+  return C_REST_ERROR_GENERIC;
 }
 
 static void *fail_malloc(size_t size) {
@@ -27,16 +34,10 @@ static void *fail_malloc(size_t size) {
 #if !defined(__EMSCRIPTEN__) && !defined(C_REST_NO_THREADS)
 static c_rest_error_t pusher_thread(void *arg) {
   c_rest_ts_queue *queue = (c_rest_ts_queue *)arg;
-#if defined(_WIN32)
-  Sleep(20);
-#else
-  {
-    struct timeval tv;
-    tv.tv_sec = 0;
-    tv.tv_usec = 20000;
-    select(0, NULL, NULL, NULL, &tv);
+  c_rest_error_t rc = c_rest_sleep_ms(20UL);
+  if (rc != C_REST_OK) {
+    return rc;
   }
-#endif
   return c_rest_ts_queue_push(queue, (void *)"thread_item");
 }
 #endif
@@ -219,6 +220,16 @@ TEST test_ts_queue_cases(void) {
   rc = c_rest_ts_queue_destroy(&q, dummy_free);
   ASSERT_FALSE(rc != C_REST_OK);
   ASSERT_FALSE(dummy_free_count != 1);
+
+  /* Test destroy when free_data callback returns an error */
+  dummy_free_count = 0;
+  rc = c_rest_ts_queue_init(&q);
+  ASSERT_EQ(C_REST_OK, rc);
+  rc = c_rest_ts_queue_push(&q, test4);
+  ASSERT_EQ(C_REST_OK, rc);
+  rc = c_rest_ts_queue_destroy(&q, failing_free);
+  ASSERT_EQ(C_REST_ERROR_GENERIC, rc);
+  ASSERT_EQ(1, dummy_free_count);
 
 #if !defined(_WIN32)
   {

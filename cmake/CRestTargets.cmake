@@ -190,6 +190,14 @@ function(c_rest_init_build_targets)
             string(APPEND CMAKE_SHARED_LINKER_FLAGS " -fuse-ld=lld")
         endif()
         check_ipo_supported(RESULT _ipo_active LANGUAGES C)
+        if(_ipo_active AND CMAKE_C_COMPILER_ID STREQUAL "GNU")
+            if(CMAKE_C_COMPILER_AR AND EXISTS "${CMAKE_C_COMPILER_AR}")
+                set(CMAKE_AR "${CMAKE_C_COMPILER_AR}" PARENT_SCOPE)
+            endif()
+            if(CMAKE_C_COMPILER_RANLIB AND EXISTS "${CMAKE_C_COMPILER_RANLIB}")
+                set(CMAKE_RANLIB "${CMAKE_C_COMPILER_RANLIB}" PARENT_SCOPE)
+            endif()
+        endif()
         if(_ipo_active AND _is_msvc)
             if(_has_cmp0184)
                 set(_msvc_rtc_prop "")
@@ -288,7 +296,9 @@ function(c_rest_init_build_targets)
             "-Wlogical-op"
             "-Wduplicated-cond"
             "-Wduplicated-branches"
-            "-Wjump-misses-init")
+            "-Wjump-misses-init"
+            "-Wendif-labels"
+            "-Wtrampolines")
             string(MAKE_C_IDENTIFIER "CRF_HAS${_extra_flag}" _flag_var)
             check_c_compiler_flag("${_extra_flag}" ${_flag_var})
             if(${_flag_var})

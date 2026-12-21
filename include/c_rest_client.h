@@ -81,6 +81,15 @@ NO_DISCARD C_REST_EXPORT extern c_rest_error_t c_rest_client_request_sync(
     const void *body, size_t body_len, struct c_rest_client_response **out_res);
 
 /**
+ * @brief Asynchronous HTTP client completion callback signature.
+ * @param res Completed HTTP response (or NULL if the request failed).
+ * @param data User data supplied to c_rest_client_request_async.
+ * @return C_REST_OK on success, or an error code on failure.
+ */
+typedef c_rest_error_t (*c_rest_client_async_cb)(
+    struct c_rest_client_response *res, void *data);
+
+/**
  * @brief Executes an asynchronous HTTP request.
  * @param client The client context.
  * @param url The target URL.
@@ -96,8 +105,7 @@ NO_DISCARD C_REST_EXPORT extern c_rest_error_t c_rest_client_request_sync(
 NO_DISCARD C_REST_EXPORT extern c_rest_error_t c_rest_client_request_async(
     c_rest_client_context *client, const char *url, const char *method,
     const struct c_rest_client_header *headers, size_t headers_count,
-    const void *body, size_t body_len,
-    void (*callback)(struct c_rest_client_response *res, void *data),
+    const void *body, size_t body_len, c_rest_client_async_cb callback,
     void *user_data);
 
 /**

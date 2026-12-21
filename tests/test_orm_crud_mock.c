@@ -581,19 +581,28 @@ static c_orm_error_t mock_finalize_maybe_fail(c_orm_query_t *query) {
 }
 #endif
 
-static void write_test_file(const char *path, const char *content) {
+static NO_DISCARD c_rest_error_t write_test_file(const char *path,
+                                                 const char *content) {
   FILE *fp = NULL;
 #if defined(_MSC_VER)
   fopen_s(&fp, path, "wb");
 #else
   fp = fopen(path, "wb");
 #endif
-  if (fp) {
-    if (content && content[0] != '\0') {
-      fwrite(content, 1U, strlen(content), fp);
-    }
-    fclose(fp);
+  if (!fp) {
+    return C_REST_ERROR_GENERIC;
   }
+  if (content && content[0] != '\0') {
+    size_t len = strlen(content);
+    if (fwrite(content, 1U, len, fp) != len) {
+      fclose(fp);
+      return C_REST_ERROR_GENERIC;
+    }
+  }
+  if (fclose(fp) != 0) {
+    return C_REST_ERROR_GENERIC;
+  }
+  return C_REST_OK;
 }
 
 TEST test_orm_pool_and_migrations_branches(void) {
@@ -768,19 +777,25 @@ TEST test_orm_pool_and_migrations_branches(void) {
   ctx.logger.log_cb = NULL;
 
   /* Populate >4 .sql files out of order + short/non-sql files + empty .sql */
-  write_test_file("test_mig_mock_dir/005_five.sql",
-                  "INSERT INTO items (name) VALUES ('five');");
-  write_test_file(
-      "test_mig_mock_dir/001_one.sql",
-      "CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY, name TEXT);");
-  write_test_file("test_mig_mock_dir/003_three.sql",
-                  "INSERT INTO items (name) VALUES ('three');");
-  write_test_file("test_mig_mock_dir/002_two.sql",
-                  "INSERT INTO items (name) VALUES ('two');");
-  write_test_file("test_mig_mock_dir/004_four.sql",
-                  "INSERT INTO items (name) VALUES ('four');");
-  write_test_file("test_mig_mock_dir/000_empty.sql", "");
-  write_test_file("test_mig_mock_dir/readme.txt", "ignore me");
+  ASSERT_EQ(C_REST_OK,
+            write_test_file("test_mig_mock_dir/005_five.sql",
+                            "INSERT INTO items (name) VALUES ('five');"));
+  ASSERT_EQ(C_REST_OK,
+            write_test_file("test_mig_mock_dir/001_one.sql",
+                            "CREATE TABLE IF NOT EXISTS items (id INTEGER "
+                            "PRIMARY KEY, name TEXT);"));
+  ASSERT_EQ(C_REST_OK,
+            write_test_file("test_mig_mock_dir/003_three.sql",
+                            "INSERT INTO items (name) VALUES ('three');"));
+  ASSERT_EQ(C_REST_OK,
+            write_test_file("test_mig_mock_dir/002_two.sql",
+                            "INSERT INTO items (name) VALUES ('two');"));
+  ASSERT_EQ(C_REST_OK,
+            write_test_file("test_mig_mock_dir/004_four.sql",
+                            "INSERT INTO items (name) VALUES ('four');"));
+  ASSERT_EQ(C_REST_OK, write_test_file("test_mig_mock_dir/000_empty.sql", ""));
+  ASSERT_EQ(C_REST_OK,
+            write_test_file("test_mig_mock_dir/readme.txt", "ignore me"));
 
   /* Run with sentinel pool */
   ASSERT_EQ(C_REST_OK, c_rest_orm_run_migrations(&ctx, "test_mig_mock_dir"));
@@ -882,7 +897,8 @@ TEST test_orm_pool_and_migrations_branches(void) {
 
 #ifdef C_REST_FRAMEWORK_USE_REAL_C_ORM
   /* Invalid SQL syntax triggers prepare failure */
-  write_test_file("test_mig_mock_dir/999_bad.sql", "NOT VALID SQL SYNTAX;;;");
+  ASSERT_EQ(C_REST_OK, write_test_file("test_mig_mock_dir/999_bad.sql",
+                                       "NOT VALID SQL SYNTAX;;;"));
   ASSERT_EQ(C_REST_ERROR_DB,
             c_rest_orm_run_migrations(&ctx, "test_mig_mock_dir"));
 
@@ -939,7 +955,7 @@ TEST test_orm_pool_and_migrations_branches(void) {
               cfs_path_init_str(&sp, (const cfs_char_t *)"m"));
 #endif
     ASSERT_EQ(cfs_errc_success, cfs_create_directories(&sp, &ec));
-    write_test_file("m/a", "-- short");
+    ASSERT_EQ(C_REST_OK, write_test_file("m/a", "-- short"));
     ASSERT_EQ(C_REST_OK, c_rest_orm_run_migrations(&ctx, "m"));
     ASSERT_EQ(cfs_errc_success, cfs_remove_all(&sp, &removed, &ec));
     cfs_path_destroy(&sp);

@@ -164,16 +164,8 @@ static c_rest_error_t test_client_thread(void *arg) {
 
   if (c_rest_platform_init() != C_REST_OK)
     return C_REST_ERROR_GENERIC;
-#if defined(_WIN32)
-  Sleep(100);
-#else
-  {
-    struct timeval tv;
-    tv.tv_sec = 0;
-    tv.tv_usec = 100000;
-    select(0, NULL, NULL, NULL, &tv);
-  }
-#endif
+  if (c_rest_sleep_ms(100UL) != C_REST_OK)
+    return C_REST_ERROR_GENERIC;
 
   while (retries-- > 0) {
     unsigned short target_port = (unsigned short)args->port;
@@ -203,16 +195,8 @@ static c_rest_error_t test_client_thread(void *arg) {
 #else
       send((int)sock, req, strlen(req), 0);
 #endif
-#if defined(_WIN32)
-      Sleep(50);
-#else
-      {
-        struct timeval tv;
-        tv.tv_sec = 0;
-        tv.tv_usec = 50000;
-        select(0, NULL, NULL, NULL, &tv);
-      }
-#endif
+      if (c_rest_sleep_ms(50UL) != C_REST_OK)
+        return C_REST_ERROR_GENERIC;
       stop_rc = c_rest_stop(args->ctx);
       if (stop_rc != C_REST_OK) {
         stop_rc = C_REST_OK;
@@ -242,16 +226,8 @@ static c_rest_error_t test_client_thread(void *arg) {
 #else
     close((int)sock);
 #endif
-#if defined(_WIN32)
-    Sleep(10);
-#else
-    {
-      struct timeval tv;
-      tv.tv_sec = 0;
-      tv.tv_usec = 10000;
-      select(0, NULL, NULL, NULL, &tv);
-    }
-#endif
+    if (c_rest_sleep_ms(10UL) != C_REST_OK)
+      return C_REST_ERROR_GENERIC;
   }
   return C_REST_OK;
 }

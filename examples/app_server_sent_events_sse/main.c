@@ -1,6 +1,7 @@
 /* clang-format off */
 #include "c_rest_error.h"
 #include "c_rest_modality.h"
+#include "c_rest_platform.h"
 #include "c_rest_router.h"
 #include "c_rest_request.h"
 #include "c_rest_response.h"
@@ -11,35 +12,9 @@
 #include <signal.h>
 
 #include <string.h>
-
-#if defined(_WIN32)
-#if !defined(_SYNCHAPI_H_) && !defined(_INC_SYNCHAPI)
-__declspec(dllimport) void __stdcall Sleep(unsigned long dwMilliseconds);
-#endif
-#elif !defined(CDD_DOS) && !defined(__MSDOS__) && !defined(__DOS__)
-#include <sys/select.h>
-#include <sys/time.h>
-#include <unistd.h>
-#endif
 /* clang-format on */
 
 static int g_sse_delay_ms = 1000;
-
-static c_rest_error_t sleep_ms(int milliseconds) {
-#if defined(_WIN32)
-  Sleep((unsigned long)milliseconds);
-#elif defined(CDD_DOS) || defined(__MSDOS__) || defined(__DOS__)
-  (void)milliseconds;
-#else
-  {
-    struct timeval tv;
-    tv.tv_sec = milliseconds / 1000;
-    tv.tv_usec = (milliseconds % 1000) * 1000;
-    select(0, NULL, NULL, NULL, &tv);
-  }
-#endif
-  return C_REST_OK;
-}
 
 static c_rest_error_t my_sse_handler(struct c_rest_request *req,
                                      struct c_rest_response *res,
@@ -88,7 +63,7 @@ static c_rest_error_t my_sse_handler(struct c_rest_request *req,
       return ev_rc;
     }
 
-    ev_rc = sleep_ms(g_sse_delay_ms);
+    ev_rc = c_rest_sleep_ms((unsigned long)g_sse_delay_ms);
     if (ev_rc != C_REST_OK) {
       return ev_rc;
     }

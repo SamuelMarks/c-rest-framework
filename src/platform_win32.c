@@ -516,6 +516,11 @@ c_rest_error_t c_rest_timer_get_ms(unsigned long *out_ms) {
   return C_REST_OK;
 }
 
+c_rest_error_t c_rest_sleep_ms(unsigned long ms) {
+  Sleep((DWORD)ms);
+  return C_REST_OK;
+}
+
 c_rest_error_t c_rest_random_get(void *buffer, size_t size) {
   if (!buffer || size == 0)
     return C_REST_ERROR_GENERIC;

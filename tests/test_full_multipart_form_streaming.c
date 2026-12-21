@@ -18,11 +18,16 @@ struct streaming_capture {
   char part2_data[64];
 };
 
-static void copy_clamped(char *dst, size_t dst_sz, const char *src,
-                         size_t len) {
+static NO_DISCARD c_rest_error_t copy_clamped(char *dst, size_t dst_sz,
+                                              const char *src, size_t len) {
   size_t n = len < (dst_sz - 1) ? len : (dst_sz - 1);
+#if defined(_MSC_VER)
+  memcpy_s(dst, dst_sz, src, n);
+#else
   memcpy(dst, src, n);
+#endif
   dst[n] = '\0';
+  return C_REST_OK;
 }
 
 static c_rest_error_t on_part_begin(c_rest_multipart_parser *parser) {
@@ -41,7 +46,7 @@ static c_rest_error_t on_header_field(c_rest_multipart_parser *parser,
   if (c_rest_multipart_parser_get_user_data(parser, (void **)&cap) ==
           C_REST_OK &&
       cap) {
-    copy_clamped(cap->last_field, sizeof(cap->last_field), at, length);
+    return copy_clamped(cap->last_field, sizeof(cap->last_field), at, length);
   }
   return C_REST_OK;
 }
@@ -52,7 +57,7 @@ static c_rest_error_t on_header_value(c_rest_multipart_parser *parser,
   if (c_rest_multipart_parser_get_user_data(parser, (void **)&cap) ==
           C_REST_OK &&
       cap) {
-    copy_clamped(cap->last_value, sizeof(cap->last_value), at, length);
+    return copy_clamped(cap->last_value, sizeof(cap->last_value), at, length);
   }
   return C_REST_OK;
 }
@@ -74,9 +79,9 @@ static c_rest_error_t on_part_data(c_rest_multipart_parser *parser,
           C_REST_OK &&
       cap) {
     if (cap->part_begins == 1) {
-      copy_clamped(cap->part1_data, sizeof(cap->part1_data), at, length);
+      return copy_clamped(cap->part1_data, sizeof(cap->part1_data), at, length);
     } else if (cap->part_begins == 2) {
-      copy_clamped(cap->part2_data, sizeof(cap->part2_data), at, length);
+      return copy_clamped(cap->part2_data, sizeof(cap->part2_data), at, length);
     }
   }
   return C_REST_OK;

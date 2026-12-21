@@ -29,7 +29,8 @@ struct c_rest_client_hooks {
   c_rest_error_t (*request_async)(
       struct HttpTransportContext *ctx, const char *url, const char *method,
       const struct HttpHeader *headers, size_t header_count, const char *body,
-      size_t body_len, void (*callback)(struct HttpResponse *res, void *data),
+      size_t body_len,
+      c_rest_error_t (*callback)(struct HttpResponse *res, void *data),
       void *user_data);
   /** @brief Destroy hook */
   c_rest_error_t (*destroy)(struct HttpTransportContext *ctx);

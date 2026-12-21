@@ -79,6 +79,14 @@ NO_DISCARD C_REST_EXPORT extern c_rest_error_t
 c_rest_ts_queue_close(c_rest_ts_queue *queue);
 
 /**
+ * @brief Callback signature for freeing data stored in thread-safe queue nodes.
+ *
+ * @param data Pointer to the node data to free.
+ * @return C_REST_OK on success, or an error code on failure.
+ */
+typedef c_rest_error_t (*c_rest_ts_queue_free_fn)(void *data);
+
+/**
  * @brief Destroys a thread-safe queue.
  *
  * @param queue The queue to destroy.
@@ -86,7 +94,8 @@ c_rest_ts_queue_close(c_rest_ts_queue *queue);
  * @return 0 on success, non-zero on error.
  */
 NO_DISCARD C_REST_EXPORT extern c_rest_error_t
-c_rest_ts_queue_destroy(c_rest_ts_queue *queue, void (*free_data)(void *));
+c_rest_ts_queue_destroy(c_rest_ts_queue *queue,
+                        c_rest_ts_queue_free_fn free_data);
 
 #ifdef __cplusplus
 }
